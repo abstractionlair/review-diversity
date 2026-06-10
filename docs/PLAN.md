@@ -1,6 +1,7 @@
 # Review Diversity — Plan
 
-v1.0 — 2026-06-09
+v1.1 — 2026-06-10 (amended after methodology review and power simulation;
+see reviews/specs/corpus-2026-06-10-gpt-5.5.md and analysis/power_sim.py)
 
 ## Purpose
 
@@ -55,15 +56,35 @@ writeup as motivating anecdote only.
 
 ## Corpus
 
-Real bugs from public OSS repos: mine small, single-concern fix commits;
-the parent commit is the buggy state, the fix diff is the answer key. Corpus
-is a committed list of `(repo_url, fix_sha, file_paths)` tuples plus a fetch
-script — fully reconstructible from public data.
+Two arms, analyzed separately with a cross-arm agreement check:
 
-Target: 30–50 bugs after filtering. The filter is the long pole and is
-manual: each candidate must be **detectable by reading the code** (not only
-observable via tests or runtime behavior), small enough to inline (single
-file or a small set), and genuinely a bug (not a refactor labeled "fix").
+**Mined arm** (spec: `specs/proposed/corpus.md`). Real bugs from public
+OSS repos: mine small, single-concern fix commits; the parent commit is
+the buggy state. The answer key is **curator-recorded bug-location spans**
+— fix hunks are evidence for that judgment, not the key itself, because
+bugs are often repaired at a guard or caller rather than where the defect
+lives. Corpus is a committed list of pinned tuples plus per-file SHA-256
+checksums plus a fetch script — fully reconstructible and verifiable from
+public data.
+
+Target: 30–50 bugs after filtering — the ecological anchor. The filter is
+the long pole and is manual: each candidate must be **detectable by
+reading the code** (not only observable via tests or runtime behavior),
+small enough to inline (single file or a small set), and genuinely a bug
+(not a refactor labeled "fix"). Each accept also records a bug-type tag
+for stratified reporting.
+
+**Factory arm** (pilot spec: `specs/proposed/bug-factory-pilot.md`,
+go/no-go pending pilot). Bugs harvested from implementer-model debugging
+trajectories on generated tasks: a generator model produces task + test
+suite + reference solution; an implementer works a scripted
+code–test–debug loop with a commit per iteration; the last failing state
+before green is a bug with an exact, by-construction answer key. Zero
+contamination, unbounded N (this is where the power for H1 and the H2
+interaction comes from, if the pilot passes), bugs that are real model
+mistakes rather than planted ones. Population caveat (bugs models make on
+synthetic tasks, reviewed with the task statement available) is disclosed
+and checked via cross-arm agreement.
 
 Two corpus risks to manage explicitly:
 
@@ -83,6 +104,11 @@ Crossed over the same corpus:
 
 - **Ensemble structure** (H1): diverse panel of k models vs. k independent
   samples of the best single model, at matched call count. k = 3 initially.
+  "Best model" is pre-registered from external benchmarks before any
+  collection — never selected on this experiment's own data (winner's-curse
+  guard). Sampling parameters, seeds where supported, and provider routing
+  metadata are pinned/recorded so the self-ensemble is genuinely
+  compute-matched.
 - **Prompt variant** (H2): point-only ("list file:line of anything that
   looks wrong; no explanations") vs. standard explanatory review.
 - **Model tier** (H2): weak tier (e.g. kimi, glm, grok-fast class) vs.
@@ -94,24 +120,52 @@ prompt variant × tier. Shared cells run once and serve both analyses.
 
 ## Scoring
 
-- **Point-only output** scores programmatically: a pointed location is a hit
-  if it lands inside (or within a few lines of) a fix-diff hunk. No judge.
-- **Explanatory output** gets one extraction call per review to pull claimed
-  locations into the same format, then the same script. The extraction
-  prompt is pinned in the repo like everything else.
-- **Novel pointers** (locations outside any fix hunk) are not auto-scored as
-  false positives — the answer key only knows about the fixed bug. They go
-  to a spot-judge queue; confirmed-real novel findings are reported
-  separately. Track false pointers per review as the precision metric.
+- **Both prompt variants emit the same machine-readable location format**
+  (file:line-range list), with the explanatory variant adding a rationale
+  field per location. This kills the extraction confound: if explanatory
+  output went through a model extraction step and point-only didn't,
+  extraction errors could manufacture a point-only advantage. A pinned
+  extraction prompt remains as fallback for malformed outputs only, with
+  extraction-failure rates reported per condition.
+- **Scoring is programmatic** against the answer key: a pointed location
+  is a hit if it overlaps (or lands within a few lines of) a curated bug
+  span (mined arm) or the harvested fix's span (factory arm). No judge.
+- **Novel pointers** (locations outside any answer-key span) are not
+  auto-scored as false positives — the answer key only knows about the
+  curated bug. Adjudication policy is an open decision (full blinded human
+  adjudication vs. capped claims + exploratory precision framing); until
+  it's made, precision is provisionally an exploratory metric. Confirmed
+  -real novel findings are reported separately either way.
 
 ## Analysis
 
-- H1: union-recall curves (recall vs. number of reviews pooled) for diverse
-  panel vs. self-ensemble; per-bug paired comparison at matched k; overlap
-  matrix showing which models contribute unique catches.
-- H2: per-bug paired recall and precision, point-only vs. explanatory,
-  within each tier; the interaction (does the point-only delta shrink at the
-  strong tier?) is the headline test.
+Pre-registered claim structure (from the power simulation,
+`analysis/power_sim.py` — run before any collection):
+
+- **Confirmatory: H2 main effect at the weak tier** (point-only vs.
+  explanatory recall). Well-powered at the planned corpus size (≈0.87 at
+  N=50 for a +15pp effect).
+- **Estimation framing: H1 and the H2 interaction.** Union-level paired
+  tests are underpowered at any feasible mined-arm N (e.g., 0.16 power at
+  N=50 for a +10pp panel advantage); these are reported as estimates with
+  bootstrapped CIs — union-recall curves, overlap matrices, interaction
+  point estimates — upgradeable to confirmatory tests only if
+  pilot-estimated parameters say the power exists (factory arm scale
+  and/or per-sample analysis).
+- **Primary uncertainty estimates** come from a mixed-effects logistic
+  model (or bootstrap clustered by bug and repo) over per-sample
+  outcomes — this uses all k×N observations rather than N collapsed
+  unions. Per-bug McNemar-style tests are reported as a simple robustness
+  check, not the primary analysis.
+- H1 descriptives: union-recall curves (recall vs. number of reviews
+  pooled) for diverse panel vs. self-ensemble; overlap matrix showing
+  which models contribute unique catches.
+- H2 descriptives: per-bug paired recall (and provisionally-exploratory
+  precision), point-only vs. explanatory, within each tier; cross-arm
+  agreement check between mined and factory corpora.
+- Contamination sensitivity: recency analysis over commit dates, repo
+  popularity, and model release dates; factory-arm bugs are the
+  contamination-free comparison set.
 
 ## Relationship to model-collaboration-study
 
@@ -138,22 +192,33 @@ readers); native APIs as fallback if routing variance becomes a problem.
 
 ## Phases
 
-1. **Corpus.** Mining script + manual curation pass. Exit: 30–50 vetted
-   bugs committed. (Expected long pole — budget accordingly.)
+1. **Corpus.** Two tracks: (a) mined arm — mining script + manual
+   curation pass; exit: 30–50 vetted bugs committed. (b) factory pilot —
+   ~12 trajectories; exit: go/no-go on the factory arm with measured
+   yield, quality, and cost. (Curation remains the long pole — budget
+   accordingly.)
 2. **Harness.** run.py / score.py with --smoke mode. Exit: smoke run green
    end-to-end on 3 bugs × 2 models.
-3. **Pilot.** ~10 bugs, full condition grid. Exit: saturation check passed,
-   cost-per-cell known, scoring spot-checked by hand.
+3. **Pilot.** ~10 bugs, full condition grid. Exit: saturation check
+   passed, cost-per-cell known, scoring spot-checked by hand, **and
+   power_sim.py re-run with pilot-estimated parameters** (base rates,
+   bug-difficulty variance) to finalize corpus sizes and confirm the
+   claim structure.
 4. **Collection.** Full corpus × full grid. Results committed.
-5. **Analysis + writeup.** analyze.py figures; blog post draft; repo made
-   public and linked.
+5. **Analysis + writeup.** analyze.py figures; results posts; repo made
+   public and linked. (Posting starts earlier: the design + power post
+   and the factory-pilot post precede collection — see
+   docs/posts/.)
 
 Each phase gets a spec in `specs/` before implementation, per dev-workflow.
 
 ## Open questions
 
-- Final model roster and exact pinned IDs (decide at phase 2).
+- Final model roster and exact pinned IDs (decide at phase 2; "best
+  model" for H1 pre-registered from external benchmarks).
 - k for the panel (3 vs 5) — decide after pilot cost data.
-- Blog venue and whether the post itself goes through simple-publications.
-- Whether to add a planted-bug arm if mined-commit curation yields too few
-  detectable bugs.
+- Blog venue and whether posts go through simple-publications.
+- Novel-pointer adjudication policy (full blinded human adjudication vs.
+  capped claims + exploratory precision) — decides the precision metric's
+  status and the collection-phase human workload.
+- Factory arm go/no-go — pending the feature_002 pilot.
