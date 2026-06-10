@@ -221,4 +221,8 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
 - Novel-pointer adjudication policy (full blinded human adjudication vs.
   capped claims + exploratory precision) — decides the precision metric's
   status and the collection-phase human workload.
+- Contamination tightening before analysis (re-review partial on finding
+  #9): record roster models' stated training cutoffs at roster-pinning
+  time and pre-define the exclusion rule for possibly-known commits in
+  the sensitivity analysis.
 - Factory arm go/no-go — pending the feature_002 pilot.
