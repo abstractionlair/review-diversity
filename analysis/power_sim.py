@@ -42,13 +42,14 @@ from scipy import stats
 
 ALPHA = 0.05
 N_GRID = [30, 50, 80, 100, 150]
-SIGMA_BUG = 1.2     # logit-scale SD of bug difficulty
-SIGMA_MODEL = 0.5   # logit-scale SD of model skill within a tier
+SIGMA_BUG = 1.2     # logit-scale SD of bug difficulty (override: --sigma-bug)
+SIGMA_MODEL = 0.5   # logit-scale SD of model skill within a tier (--sigma-model)
 MODELS_PER_TIER = 3
 
 # H2 scenarios: (label, weak explain recall, weak point delta pp,
 #                strong explain recall, strong point delta pp)
 H2_SCENARIOS = [
+    ("null (no prompt effect)", 0.25, 0.00, 0.65, 0.00),
     ("full interaction, +10pp", 0.25, 0.10, 0.65, 0.00),
     ("full interaction, +15pp", 0.25, 0.15, 0.65, 0.00),
     ("full interaction, +20pp", 0.25, 0.20, 0.65, 0.00),
@@ -58,6 +59,7 @@ H2_SCENARIOS = [
 
 # H1 scenarios: (label, self-ensemble union recall, panel union recall)
 H1_SCENARIOS = [
+    ("null (no panel advantage)", 0.60, 0.60),
     ("panel +10pp union recall", 0.60, 0.70),
     ("panel +15pp union recall", 0.60, 0.75),
 ]
@@ -129,10 +131,17 @@ def h1_power(n_bugs, scenario, n_sims, rng, calib_rng):
 
 
 def main():
+    global SIGMA_BUG, SIGMA_MODEL
     ap = argparse.ArgumentParser()
     ap.add_argument("--sims", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=20260610)
+    ap.add_argument("--sigma-bug", type=float, default=SIGMA_BUG,
+                    help="logit-scale SD of bug difficulty (sensitivity knob)")
+    ap.add_argument("--sigma-model", type=float, default=SIGMA_MODEL,
+                    help="logit-scale SD of within-tier model skill")
     args = ap.parse_args()
+    SIGMA_BUG = args.sigma_bug
+    SIGMA_MODEL = args.sigma_model
 
     rng = np.random.default_rng(args.seed)
     calib_rng = np.random.default_rng(args.seed + 1)

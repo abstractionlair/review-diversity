@@ -31,7 +31,11 @@ prompt templates and review types drifted over the period, bare model aliases
 reviews were agentic (model browsed the repo, so inputs aren't strictly
 reproducible), and the synthesis columns that would have captured
 finding-overlap were never populated. Historical data may appear in the
-writeup as motivating anecdote only.
+writeup as motivating anecdote only. Additionally: work systems contribute
+*casual observation only* — no data from work may be used in this project.
+All experiment data is generated fresh, on personal infrastructure or
+directly against provider APIs. Most of the observation history predates
+formal tracking on either system anyway.
 
 ## Design principles
 
@@ -102,8 +106,16 @@ Two corpus risks to manage explicitly:
 
 Crossed over the same corpus:
 
-- **Ensemble structure** (H1): diverse panel of k models vs. k independent
-  samples of the best single model, at matched call count. k = 3 initially.
+- **Ensemble structure** (H1): cross-lineage panel of k models (distinct
+  family trees) vs. k independent samples of the best single model, at
+  matched call count. k = 3 initially. "Diversity" in practice converged
+  on *lineage* diversity; the claim is about family trees, not
+  checkpoints.
+- **Lineage gradation** (H1, candidate cell): an in-family panel (k
+  distinct models from one family, e.g. three Claude variants) sits
+  between self-ensemble and cross-lineage panel. Scott's speculation: a
+  smaller-but-nonzero bonus, with "very small" deserving considerable
+  prior weight. Include if pilot cost allows; estimation framing.
   "Best model" is pre-registered from external benchmarks before any
   collection — never selected on this experiment's own data (winner's-curse
   guard). Sampling parameters, seeds where supported, and provider routing
@@ -217,7 +229,12 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
 - Final model roster and exact pinned IDs (decide at phase 2; "best
   model" for H1 pre-registered from external benchmarks).
 - k for the panel (3 vs 5) — decide after pilot cost data.
-- Blog venue and whether posts go through simple-publications.
+- ~~Blog venue~~ — resolved 2026-06-10:
+  https://writingcommitmentdevice.substack.com/.
+- Agentic-review arm: models browsing the repo (what Scott actually relies
+  on operationally) tested as its own arm against the same corpus,
+  separate from the non-agentic core. More moving parts; future scope,
+  worth mentioning in the writeup.
 - Novel-pointer adjudication policy (full blinded human adjudication vs.
   capped claims + exploratory precision) — decides the precision metric's
   status and the collection-phase human workload.
