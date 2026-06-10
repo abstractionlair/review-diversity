@@ -21,6 +21,10 @@ and next actions live there until a status file is warranted.
 
 ## Workflow
 
-Standard dev-workflow tier (spec → skeleton → tests → implementation);
-specs in `specs/`, gated per `.workflow/config.json`. Each phase in
-PLAN.md gets a spec before code.
+Research-adapted dev-workflow (see `.workflow/config.json` notes). Each
+phase in PLAN.md gets a spec before code, then one pass from approved spec
+to tested implementation — no separately gated skeleton/tests stages, but
+TDD is mandatory for the data-integrity path (mine filters, fetch
+verification, scoring). Spec review is *methodology* review: the external
+reviewer referees the eventual blog post's claims, not spec formatting.
+The pilot (PLAN.md phase 3) is the real gate before full collection.

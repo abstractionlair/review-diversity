@@ -1,7 +1,14 @@
 {
   "project_name": "review-diversity",
-  "active_stages": ["spec", "skeleton", "tests", "implementation"],
-  "skip_stages": ["vision", "scope", "roadmap"],
+  "active_stages": ["spec", "implementation"],
+  "skip_stages": ["vision", "scope", "roadmap", "skeleton", "tests"],
+  "notes": [
+    "Research-adapted workflow (2026-06-10): code is instrumental, methodology is the product.",
+    "Writer stages collapsed: one session takes an approved spec to tested implementation. Skeleton/tests remain internal discipline (TDD mandatory for the data-integrity path: mine filters, fetch verification, score.py), not separately gated artifacts.",
+    "Spec review = methodology review: external reviewer framed as referee of the eventual blog post (can this design support the H1/H2 inferences?), not spec-fidelity gatekeeper. Reviewer: GPT-5.5 via codex CLI.",
+    "Micro code review only for the data-integrity path.",
+    "The pilot (PLAN.md phase 3) is the real implementation gate: saturation check, cost check, hand-spot-checked scoring."
+  ],
   "paths": {
     "docs": "docs",
     "specs": "specs",
