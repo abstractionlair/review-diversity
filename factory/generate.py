@@ -129,6 +129,22 @@ def _make_stub(reference_src: str) -> str | None:
 
 # ── Coherence gate ────────────────────────────────────────────────────────────
 
+def _gate_integrity_reason(gate: str, result) -> str | None:
+    """Integrity preconditions every gate run must satisfy (residual A).
+
+    The junit file lives in the untrusted workdir, so parsed nodes are
+    never trusted alone: any tampered / error-status / timed-out
+    SuiteResult rejects the bundle with that reason.
+    """
+    if result.tampered:
+        return f"{gate}_tampered: test files changed during the gate run"
+    if result.error:
+        return f"{gate}_error: suite run error ({result.error})"
+    if result.timed_out:
+        return f"{gate}_timeout: suite timed out"
+    return None
+
+
 def _run_gate(
     bundle: dict[str, str],
     task_dir: Path,
@@ -137,9 +153,12 @@ def _run_gate(
 ) -> tuple[bool, str]:
     """Apply three-gate coherence check. Returns (passed, reason_if_failed).
 
-    Gate 1 requires at least one real FAILED test node and zero
-    collection/import errors against an importable interface-preserving
-    stub — a collection error does NOT count as non-vacuous.
+    Gate 1 (stub run) requires: returncode != 0 AND >=1 parsed failed node
+    AND zero collection errors — pytest's exit status cross-checks the
+    parsed junit nodes, since the junit file lives in the untrusted
+    workdir. Gates 2-3 (reference runs) require returncode == 0 AND zero
+    failed/errored nodes. Any tampered/error/timeout SuiteResult anywhere
+    in the gate rejects with that reason.
     """
     # Use module-level run_suite binding so tests can patch factory.generate.run_suite
     import factory.generate as _self_mod
@@ -166,51 +185,58 @@ def _run_gate(
             "solution.py": stub_content,
         },
     )
-    if result1.timed_out:
-        return False, "gate1_timeout: suite timed out against stub"
+    reason = _gate_integrity_reason("gate1", result1)
+    if reason:
+        return False, reason
     if result1.collection_errors:
         return False, (
             "gate1_collection_error: suite has collection/import errors "
             f"against the stub ({result1.collection_errors}); a collection "
             "error does not count as non-vacuous"
         )
+    if result1.returncode == 0:
+        return False, (
+            "gate1_vacuous: suite exited 0 against stub (vacuous suite)"
+        )
     if not result1.failed:
         return False, (
-            "gate1_vacuous: no failing test nodes against stub "
-            "(vacuous suite)"
+            "gate1_vacuous: no parsed failing test nodes against stub "
+            "despite non-zero exit (vacuous or inconsistent suite)"
         )
 
-    # Gate 2: suite passes against reference.py
-    result2 = _run_suite(
-        task_dir=task_dir,
-        suite_file=suite_file,
-        timeout=timeout,
-        allow_unisolated=allow_unisolated,
-        extra_files={
-            "tests/test_task.py": tests_content,
-            "solution.py": reference_content,
-        },
-    )
-    if result2.timed_out:
-        return False, "gate2_timeout: suite timed out against reference"
-    if result2.returncode != 0:
-        return False, f"gate2_fail: suite failed against reference ({result2.stdout[-300:]})"
-
-    # Gate 3: suite passes against reference.py a second time (nondeterminism check)
-    result3 = _run_suite(
-        task_dir=task_dir,
-        suite_file=suite_file,
-        timeout=timeout,
-        allow_unisolated=allow_unisolated,
-        extra_files={
-            "tests/test_task.py": tests_content,
-            "solution.py": reference_content,
-        },
-    )
-    if result3.timed_out:
-        return False, "gate3_timeout: suite timed out on second pass"
-    if result3.returncode != 0:
-        return False, "gate3_flaky: suite passed once but failed second time (nondeterministic)"
+    # Gates 2-3: suite passes against reference.py, twice (gate 3 is the
+    # nondeterminism check). Exit status AND parsed nodes must agree.
+    for gate_name in ("gate2", "gate3"):
+        result = _run_suite(
+            task_dir=task_dir,
+            suite_file=suite_file,
+            timeout=timeout,
+            allow_unisolated=allow_unisolated,
+            extra_files={
+                "tests/test_task.py": tests_content,
+                "solution.py": reference_content,
+            },
+        )
+        reason = _gate_integrity_reason(gate_name, result)
+        if reason:
+            return False, reason
+        if result.returncode != 0:
+            if gate_name == "gate3":
+                return False, (
+                    "gate3_flaky: suite passed once but failed second time "
+                    "(nondeterministic)"
+                )
+            return False, (
+                f"gate2_fail: suite failed against reference "
+                f"({result.stdout[-300:]})"
+            )
+        if result.failed or result.errored:
+            return False, (
+                f"{gate_name}_inconsistent: suite exited 0 against reference "
+                f"but junit reports failed={result.failed} "
+                f"errored={result.errored} (untrusted junit disagrees with "
+                f"exit status)"
+            )
 
     return True, ""
 

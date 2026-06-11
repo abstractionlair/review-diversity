@@ -144,22 +144,49 @@ def _reverify_state(run_dir: Path, sha: str, expect_pass: bool, *,
     finally:
         shutil.rmtree(state_dir, ignore_errors=True)
 
+    # Integrity preconditions (residual B): no timeout, no tamper, no
+    # suite-run error status — for either expectation.
     if result.timed_out:
         return False, f"suite timed out re-verifying {sha[:7]}"
     if result.tampered:
         return False, f"test tamper detected re-verifying {sha[:7]}"
+    if result.error:
+        return False, f"suite run error re-verifying {sha[:7]}: {result.error}"
 
-    passed = result.returncode == 0
-    if expect_pass and not passed:
-        return False, (
-            f"re-verification FAILED: fix state {sha[:7]} does not pass "
-            f"(returncode={result.returncode}, failed={result.failed})"
-        )
-    if not expect_pass and passed:
-        return False, (
-            f"re-verification FAILED: buggy state {sha[:7]} passes the suite "
-            "(meta.jsonl disagrees with reality)"
-        )
+    if expect_pass:
+        # Fix state: exit 0 AND zero failed/errored nodes (the junit file is
+        # untrusted; exit status and parsed nodes must agree).
+        if result.returncode != 0:
+            return False, (
+                f"re-verification FAILED: fix state {sha[:7]} does not pass "
+                f"(returncode={result.returncode}, failed={result.failed})"
+            )
+        if result.failed or result.errored or result.collection_errors:
+            return False, (
+                f"re-verification FAILED: fix state {sha[:7]} exited 0 but "
+                f"junit reports failed={result.failed} "
+                f"errored={result.errored} "
+                f"collection={result.collection_errors}"
+            )
+    else:
+        # Buggy state: a harvestable failure needs >=1 real failed test node
+        # and no collection errors — non-zero returncode alone is not enough.
+        if result.returncode == 0:
+            return False, (
+                f"re-verification FAILED: buggy state {sha[:7]} passes the "
+                "suite (meta.jsonl disagrees with reality)"
+            )
+        if result.collection_errors:
+            return False, (
+                f"re-verification FAILED: buggy state {sha[:7]} has "
+                f"collection errors ({result.collection_errors}), not real "
+                "test failures"
+            )
+        if not result.failed:
+            return False, (
+                f"re-verification FAILED: buggy state {sha[:7]} has no "
+                "parsed failed test nodes despite non-zero exit"
+            )
     return True, ""
 
 
@@ -225,6 +252,29 @@ def _iteration_failed(rec: dict) -> bool:
     return bool(rec.get("failed")) or rec.get("failed_count", 0) > 0 or bool(rec.get("timed_out"))
 
 
+def _buggy_state_eligible(rec: dict) -> tuple[bool, str]:
+    """Recorded-meta eligibility of a buggy state (residual B).
+
+    A harvestable buggy state needs >=1 real failed test node and NO
+    timeout, NO collection errors, NO tamper, NO error status — a non-zero
+    returncode alone is insufficient. Returns (eligible, reason_if_not).
+    """
+    if rec.get("timed_out"):
+        return False, "iteration timed out (not a real test failure)"
+    if rec.get("tampered"):
+        return False, "iteration flagged as test-tampered"
+    if rec.get("collection_errors"):
+        return False, (
+            f"iteration has collection errors "
+            f"({rec.get('collection_errors')}), not real test failures"
+        )
+    if rec.get("error"):
+        return False, f"iteration recorded a suite-run error ({rec.get('error')})"
+    if not rec.get("failed"):
+        return False, "iteration has no failed test nodes recorded"
+    return True, ""
+
+
 def _iteration_passed(rec: dict) -> bool:
     rc = rec.get("returncode")
     if rc is not None:
@@ -273,6 +323,21 @@ def _harvest_run(run_dir: Path, *, timeout: int, allow_unisolated: bool,
     last_failing_iter = failing_before_pass[-1]
     buggy_sha = last_failing_iter["sha"]
     fix_sha = first_passing_iter["sha"]
+
+    # Recorded-meta eligibility of the primary buggy state (residual B):
+    # the LAST failing iteration is the primary by definition; if it is not
+    # a real test failure (timeout/collection/tamper/error/no failed nodes),
+    # the run yields no primary — report the reason, do not fall back to an
+    # earlier state (that would silently change the bug distribution).
+    eligible, why = _buggy_state_eligible(last_failing_iter)
+    if not eligible:
+        detail = (
+            f"primary buggy state (iteration "
+            f"{last_failing_iter.get('iteration')}) ineligible: {why}"
+        )
+        print(f"  skip: {detail}", file=sys.stderr)
+        skip_reasons.append(f"{run_dir.name}: {detail}")
+        return []
 
     failing_tests = last_failing_iter.get("failed", [])
     failing_test_count = len(failing_tests)
@@ -369,7 +434,19 @@ def _harvest_run(run_dir: Path, *, timeout: int, allow_unisolated: bool,
     if probe_iter is not None:
         probe_sha = probe_iter["sha"]
 
-        # Probe state must also genuinely FAIL
+        # Recorded-meta eligibility (residual B): same constraints as the
+        # primary buggy state apply to the probe state.
+        eligible, why = _buggy_state_eligible(probe_iter)
+        if not eligible:
+            detail = (
+                f"probe state (iteration {probe_iter.get('iteration')}) "
+                f"ineligible: {why}"
+            )
+            print(f"  skip probe: {detail}", file=sys.stderr)
+            skip_reasons.append(f"{run_dir.name} (probe): {detail}")
+            return records
+
+        # Probe state must also genuinely FAIL on re-verification
         ok, detail = _reverify_state(
             run_dir, probe_sha, expect_pass=False,
             timeout=timeout, allow_unisolated=allow_unisolated,

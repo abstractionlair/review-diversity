@@ -44,6 +44,10 @@ from pathlib import Path
 
 ISOLATION_CMD = ["unshare", "-U", "-p", "-n", "--mount-proc", "--fork"]
 
+# Junit reports from real pytest runs are tiny; anything near this cap is
+# adversarial. Enforced before parsing (residual C).
+JUNIT_MAX_BYTES = 10 * 1024 * 1024
+
 
 class IsolationError(RuntimeError):
     """Raised when namespace isolation is unavailable and not explicitly waived."""
@@ -210,9 +214,10 @@ def _parse_junit(junit_path: Path, suite_file: str) -> tuple[
 
     Defensive parsing: the junit file lives in the sandbox workdir, so a
     malicious suite could overwrite it with adversarial XML. Stdlib-only
-    constraint forbids defusedxml; instead reject any DOCTYPE/ENTITY
-    declaration outright (pytest never emits them), which neutralizes XXE
-    and entity-expansion attacks before ET sees the bytes.
+    constraint forbids defusedxml; instead enforce, before ET sees the
+    bytes: a size cap (10 MB), no NUL bytes, valid UTF-8, and no
+    DOCTYPE/ENTITY declarations (pytest never emits any of these). This
+    neutralizes XXE / entity-expansion / decoder-abuse attacks.
     """
     passed: list[str] = []
     failed: list[str] = []
@@ -220,7 +225,25 @@ def _parse_junit(junit_path: Path, suite_file: str) -> tuple[
     skipped: list[str] = []
     collection_errors: list[str] = []
 
+    size = junit_path.stat().st_size
+    if size > JUNIT_MAX_BYTES:
+        raise ET.ParseError(
+            f"junit XML exceeds size cap ({size} > {JUNIT_MAX_BYTES} bytes); "
+            "refusing to parse possibly-adversarial XML"
+        )
     raw = junit_path.read_bytes()
+    if b"\x00" in raw:
+        raise ET.ParseError(
+            "junit XML contains NUL bytes (pytest never emits these); "
+            "refusing to parse possibly-adversarial XML"
+        )
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ET.ParseError(
+            f"junit XML is not valid UTF-8 ({exc}); refusing to parse "
+            "possibly-adversarial XML"
+        )
     lowered = raw.lower()
     if b"<!doctype" in lowered or b"<!entity" in lowered:
         raise ET.ParseError(

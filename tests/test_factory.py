@@ -183,7 +183,9 @@ def _setup_run_dir(tmp: Path, task_dir: Path, iterations: list[dict]) -> Path:
             "failed": failed,
             "passed_count": len(passed),
             "failed_count": len(failed),
-            "timed_out": False,
+            "timed_out": iter_info.get("timed_out", False),
+            "tampered": iter_info.get("tampered", False),
+            "collection_errors": iter_info.get("collection_errors", []),
             "wall_time": 1.0,
             "model": "test/model",
             "temperature": 0.7,
@@ -2369,3 +2371,296 @@ class TestFinding14FilePathEquality:
         a = {"file": "./solution.py", "start": 10, "end": 12}
         b = {"file": "solution.py", "start": 10, "end": 12}
         assert _spans_overlap(a, b, tolerance=0)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Verification re-review residuals (2026-06-11): A (gate cross-checks),
+# B (harvest buggy-state eligibility), C (junit hardening).
+# ════════════════════════════════════════════════════════════════════════════
+
+class TestResidualAGateCrossChecks:
+    """Residual A: gate decisions cross-check pytest exit status against
+    parsed junit nodes; tampered/error/timeout anywhere = reject."""
+
+    def _gate_with_results(self, tmp_path, results):
+        """Run _run_gate with a mocked run_suite yielding `results` in order."""
+        from factory import generate as gen_mod
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        idx = [0]
+        def fake_run_suite(**kwargs):
+            r = results[min(idx[0], len(results) - 1)]
+            idx[0] += 1
+            return r
+
+        with mock.patch("factory.generate.run_suite", fake_run_suite):
+            return gen_mod._run_gate(bundle, task_dir, timeout=30)
+
+    @staticmethod
+    def _result(**kw):
+        from factory._sandbox import SuiteResult
+        defaults = dict(returncode=0, passed=[], failed=[], stdout="", stderr="")
+        defaults.update(kw)
+        return SuiteResult(**defaults)
+
+    def test_residualA_gate1_forged_junit_failed_nodes_rejected(self, tmp_path):
+        """Forged junit: failed nodes parsed but pytest exited 0 — gate 1
+        must reject (old behavior trusted parsed nodes and passed)."""
+        passed, reason = self._gate_with_results(tmp_path, [
+            self._result(returncode=0, failed=["tests/test_task.py::test_x"]),
+        ])
+        assert not passed
+        assert "gate1" in reason and "vacuous" in reason
+
+    def test_residualA_gate1_no_failed_nodes_despite_nonzero_exit(self, tmp_path):
+        """returncode != 0 but zero parsed failed nodes — gate 1 rejects."""
+        passed, reason = self._gate_with_results(tmp_path, [
+            self._result(returncode=1, errored=["tests/test_task.py::test_x"]),
+        ])
+        assert not passed
+        assert "gate1" in reason
+
+    def test_residualA_gate1_tampered_rejected(self, tmp_path):
+        passed, reason = self._gate_with_results(tmp_path, [
+            self._result(returncode=1, failed=["tests/test_task.py::test_x"],
+                         tampered=True),
+        ])
+        assert not passed
+        assert "tampered" in reason
+
+    def test_residualA_gate2_forged_junit_inconsistent_rejected(self, tmp_path):
+        """Gate 2: pytest exited 0 but junit reports failed nodes — reject
+        (old behavior checked returncode only and passed)."""
+        gate1 = self._result(returncode=1, failed=["tests/test_task.py::test_x"])
+        gate2 = self._result(returncode=0, failed=["tests/test_task.py::test_y"])
+        passed, reason = self._gate_with_results(tmp_path, [gate1, gate2])
+        assert not passed
+        assert "gate2" in reason and "inconsistent" in reason
+
+    def test_residualA_gate2_errored_nodes_rejected(self, tmp_path):
+        """Gate 2: exit 0 with errored nodes in junit — reject."""
+        gate1 = self._result(returncode=1, failed=["tests/test_task.py::test_x"])
+        gate2 = self._result(returncode=0, errored=["tests/test_task.py::test_y"])
+        passed, reason = self._gate_with_results(tmp_path, [gate1, gate2])
+        assert not passed
+        assert "gate2" in reason and "inconsistent" in reason
+
+    def test_residualA_gate3_tampered_rejected(self, tmp_path):
+        gate1 = self._result(returncode=1, failed=["tests/test_task.py::test_x"])
+        gate2 = self._result(returncode=0,
+                             passed=["tests/test_task.py::test_x"])
+        gate3 = self._result(returncode=0,
+                             passed=["tests/test_task.py::test_x"], tampered=True)
+        passed, reason = self._gate_with_results(tmp_path, [gate1, gate2, gate3])
+        assert not passed
+        assert "gate3" in reason and "tampered" in reason
+
+    def test_residualA_gate_error_status_rejected(self, tmp_path):
+        """A SuiteResult error status (e.g. junit missing) rejects."""
+        gate1 = self._result(returncode=1, failed=["tests/test_task.py::test_x"],
+                             error="junit XML report missing")
+        passed, reason = self._gate_with_results(tmp_path, [gate1])
+        assert not passed
+        assert "gate1_error" in reason
+
+    def test_residualA_clean_gates_still_pass(self, tmp_path):
+        """Consistent results pass all three gates (no over-rejection)."""
+        gate1 = self._result(returncode=1, failed=["tests/test_task.py::test_x"])
+        ok = self._result(returncode=0, passed=["tests/test_task.py::test_x"])
+        passed, reason = self._gate_with_results(tmp_path, [gate1, ok, ok])
+        assert passed, f"clean gates should pass, got: {reason}"
+
+
+class TestResidualBHarvestEligibility:
+    """Residual B: a harvestable buggy state needs >=1 real failed node and
+    no timeout/collection-error/tamper/error — in recorded meta AND
+    re-verification; same for probes; reasons reported in the summary."""
+
+    def _run_harvest(self, tmp_path, runs_dir):
+        out_path = tmp_path / "harvest.jsonl"
+        from factory import harvest as harv_mod
+        with pytest.raises(SystemExit) as exc_info:
+            harv_mod.main(argv=["--runs", str(runs_dir), "--out", str(out_path)])
+        assert exc_info.value.code == 0
+        records = []
+        if out_path.exists():
+            records = [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        return records
+
+    def test_residualB_timeout_buggy_state_skipped(self, tmp_path, capsys):
+        """Last failing iteration is a timeout (no failed nodes) — no
+        primary emitted; reason in summary."""
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir", task_dir,
+            [
+                {"solution_code": "import time\ntime.sleep(999)\n",
+                 "passed": [], "failed": [], "returncode": 1,
+                 "timed_out": True},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": [], "returncode": 0},
+            ]
+        )
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / "t1-gen__m__20260101T000000"))
+
+        records = self._run_harvest(tmp_path, runs_dir)
+        assert records == [], "timeout state must not be harvested"
+        err = capsys.readouterr().err
+        assert "ineligible" in err and "timed out" in err
+
+    def test_residualB_collection_error_state_skipped(self, tmp_path, capsys):
+        """Last failing iteration recorded collection errors, no failed
+        nodes — not a harvestable bug."""
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir", task_dir,
+            [
+                {"solution_code": "def add(a,b: return\n",  # syntax error
+                 "passed": [], "failed": [], "returncode": 2,
+                 "collection_errors": ["tests.test_task"]},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": [], "returncode": 0},
+            ]
+        )
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / "t1-gen__m__20260101T000000"))
+
+        records = self._run_harvest(tmp_path, runs_dir)
+        assert records == [], "collection-error state must not be harvested"
+        err = capsys.readouterr().err
+        assert "ineligible" in err and "collection" in err
+
+    def test_residualB_reverify_rejects_collection_error_state(self, tmp_path, capsys):
+        """Recorded meta LIES (claims real failures) but the committed code
+        has a syntax error — re-verification sees a collection error, not
+        failed nodes, and skips the record."""
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir", task_dir,
+            [
+                # Committed code: syntax error. Meta claims a normal failure.
+                {"solution_code": "def add(a,b: return\n",
+                 "passed": [],
+                 "failed": ["tests/test_task.py::test_add_basic"],
+                 "returncode": 1},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": [], "returncode": 0},
+            ]
+        )
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / "t1-gen__m__20260101T000000"))
+
+        records = self._run_harvest(tmp_path, runs_dir)
+        assert records == [], (
+            "re-verification must reject a buggy state whose failure is a "
+            "collection error, even when meta claims real failed nodes"
+        )
+        err = capsys.readouterr().err
+        assert "collection" in err
+
+    def test_residualB_ineligible_probe_skipped_primary_kept(self, tmp_path, capsys):
+        """Probe candidate is a timeout iteration: primary emitted, probe
+        skipped with reason."""
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir", task_dir,
+            [
+                # Earliest failing state: timeout, failed=[] (differs from
+                # primary's failing set -> selected as probe candidate)
+                {"solution_code": "import time\ntime.sleep(999)\n",
+                 "passed": [], "failed": [], "returncode": 1,
+                 "timed_out": True},
+                # Primary: real failure
+                {"solution_code": "def add(a,b): return a-b\n",
+                 "passed": ["tests/test_task.py::test_add_zero"],
+                 "failed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_neg"],
+                 "returncode": 1},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": [], "returncode": 0},
+            ]
+        )
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / "t1-gen__m__20260101T000000"))
+
+        records = self._run_harvest(tmp_path, runs_dir)
+        primaries = [r for r in records if not r.get("probe")]
+        probes = [r for r in records if r.get("probe")]
+        assert len(primaries) == 1, "real primary must still be emitted"
+        assert probes == [], "ineligible probe state must be skipped"
+        err = capsys.readouterr().err
+        assert "probe" in err and "ineligible" in err
+
+
+class TestResidualCJunitHardening:
+    """Residual C: size cap, NUL rejection, and UTF-8 validation before
+    parsing any junit file (alongside DOCTYPE/ENTITY rejection)."""
+
+    def test_residualC_oversized_junit_rejected(self, tmp_path):
+        import xml.etree.ElementTree as ET
+        from factory._sandbox import _parse_junit, JUNIT_MAX_BYTES
+
+        big = tmp_path / "big.xml"
+        with open(big, "wb") as f:
+            f.write(b"<testsuites>")
+            f.write(b" " * (JUNIT_MAX_BYTES + 1))
+        with pytest.raises(ET.ParseError, match="size cap"):
+            _parse_junit(big, "tests/test_task.py")
+
+    def test_residualC_nul_bytes_rejected(self, tmp_path):
+        import xml.etree.ElementTree as ET
+        from factory._sandbox import _parse_junit
+
+        nul = tmp_path / "nul.xml"
+        nul.write_bytes(b"<testsuites>\x00</testsuites>")
+        with pytest.raises(ET.ParseError, match="NUL"):
+            _parse_junit(nul, "tests/test_task.py")
+
+    def test_residualC_non_utf8_rejected(self, tmp_path):
+        import xml.etree.ElementTree as ET
+        from factory._sandbox import _parse_junit
+
+        bad = tmp_path / "bad.xml"
+        bad.write_bytes(b"<testsuites>\xff\xfe invalid</testsuites>")
+        with pytest.raises(ET.ParseError, match="UTF-8"):
+            _parse_junit(bad, "tests/test_task.py")
+
+    def test_residualC_valid_junit_still_parses(self, tmp_path):
+        from factory._sandbox import _parse_junit
+
+        good = tmp_path / "good.xml"
+        good.write_text(
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<testsuites><testsuite>'
+            '<testcase classname="tests.test_task" name="test_ok" />'
+            '</testsuite></testsuites>'
+        )
+        passed, failed, errored, skipped, coll = _parse_junit(good, "tests/test_task.py")
+        assert passed == ["tests/test_task.py::test_ok"]
