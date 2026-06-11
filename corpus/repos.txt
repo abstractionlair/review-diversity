@@ -1,0 +1,2 @@
+https://github.com/pallets/flask        # web framework, ~70k stars, BSD-3
+https://github.com/psf/requests         # HTTP client, ~53k stars, Apache-2
