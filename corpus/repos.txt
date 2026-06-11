@@ -1,2 +1,64 @@
-https://github.com/pallets/flask        # web framework, ~70k stars, BSD-3
-https://github.com/psf/requests         # HTTP client, ~53k stars, Apache-2
+# repos.txt — approved repo list (Scott, 2026-06-11; proposal provenance in repos-proposed.txt).
+#
+# Status:    APPROVED.
+# Verified:  All 20 entries verified via GitHub API on 2026-06-11.
+#            Verification method: one GET /repos/<org>/<repo> call (stars,
+#            language, license, archived flag) + one GET /repos/<org>/<repo>/commits
+#            call (latest commit date) per candidate.  git ls-remote used as a
+#            secondary connectivity check where needed.
+# Rate limit: Hit 1/60 remaining after 20 candidates; no entries are unverified
+#            due to rate limits.  All 20 entries below passed all checks.
+# Drop log:   encode/databases  — archived (no commits since 2024-03-01)
+#             pallets/jinja     — no 2026 commits (latest 2025-06-14)
+#             pallets/werkzeug  — subsumed by flask domain; trimmed for count
+#             tornadoweb/tornado — async domain covered by aiohttp+celery; trimmed
+#             scipy/scipy       — scientific domain covered by numpy; trimmed
+#             pydata/xarray     — data domain covered by pandas; trimmed
+# Note on numpy/scipy: GitHub reports primary language as Python, and Python
+#            code (including pure-Python modules and the test suite) is the
+#            majority of file count; however both repos contain substantial C
+#            extension code.  mine.py's filter 4 restricts candidates to .py
+#            files not under tests/, so numpy will only produce Python-layer
+#            commits — likely lower yield than a pure-Python library.  Left in
+#            because the Python layer is real and the bugs are real; flag if
+#            yield is too low during the candidate pass.
+#
+# Format: <clone_url>   # domain, ~Nk stars, SPDX-license, latest-commit-date
+
+# --- web framework ---
+https://github.com/django/django                # web, ~88k stars, BSD-3-Clause, 2026-06-10
+https://github.com/pallets/flask                # web, ~72k stars, BSD-3-Clause, 2026-05-31
+https://github.com/tiangolo/fastapi             # web/async, ~99k stars, MIT, 2026-06-10
+
+# --- HTTP client / transport ---
+https://github.com/psf/requests                 # HTTP client, ~54k stars, Apache-2.0, 2026-06-09
+https://github.com/encode/httpx                 # HTTP async client, ~15k stars, BSD-3-Clause, 2026-02-23
+https://github.com/urllib3/urllib3              # HTTP transport, ~4k stars, MIT, 2026-06-05
+
+# --- async / task queue ---
+https://github.com/aio-libs/aiohttp             # async HTTP server+client, ~16k stars, Apache-2.0, 2026-06-11
+https://github.com/celery/celery                # task queue, ~29k stars, BSD-3-Clause*, 2026-06-10
+
+# --- data / scientific ---
+https://github.com/pandas-dev/pandas            # data analysis, ~49k stars, BSD-3-Clause, 2026-06-10
+https://github.com/numpy/numpy                  # scientific array, ~32k stars, BSD-3-Clause*, 2026-06-11
+https://github.com/scikit-learn/scikit-learn    # ML, ~66k stars, BSD-3-Clause, 2026-06-11
+https://github.com/matplotlib/matplotlib        # scientific viz, ~23k stars, PSF/custom*, 2026-06-10
+
+# --- CLI / terminal ---
+https://github.com/pallets/click                # CLI toolkit, ~18k stars, BSD-3-Clause, 2026-06-07
+https://github.com/Textualize/rich              # terminal rendering, ~57k stars, MIT, 2026-04-12
+
+# --- devtools ---
+https://github.com/pytest-dev/pytest            # test framework, ~14k stars, MIT, 2026-06-09
+https://github.com/psf/black                    # code formatter, ~42k stars, MIT, 2026-06-10
+https://github.com/python/mypy                  # type checker, ~20k stars, MIT*, 2026-06-10
+
+# --- ORM / database ---
+https://github.com/sqlalchemy/sqlalchemy        # ORM/SQL, ~12k stars, MIT, 2026-06-10
+
+# --- networking / SSH ---
+https://github.com/paramiko/paramiko            # SSH client, ~10k stars, LGPL-2.1, 2026-05-09
+
+# --- utilities ---
+https://github.com/python-attrs/attrs           # class utilities, ~6k stars, MIT, 2026-06-06
