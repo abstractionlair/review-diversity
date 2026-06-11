@@ -2,7 +2,8 @@
 
 **Feature ID:** feature_002
 **Version:** 1.1
-**Status:** Draft (revised per methodology review)
+**Status:** Approved (re-review verdict APPROVE,
+reviews/specs/bug-factory-pilot-2026-06-11-gpt-5.5-rereview.md)
 **Created:** 2026-06-10
 **Revised:** 2026-06-11 — see Changelog
 **Author:** spec-writer (Claude), with Scott
