@@ -2,8 +2,9 @@
 
 **Feature ID:** feature_001
 **Version:** 1.1
-**Status:** Approved (re-review verdict APPROVE,
-reviews/specs/corpus-2026-06-10-gpt-5.5-rereview.md)
+**Status:** Implemented (pipeline @ 7fd31ee; micro-review + fix verification
+in reviews/implementations/). Phase exit criterion 21 (the curated corpus
+itself) remains open — tracked in PLAN.md phase 1.
 **Created:** 2026-06-10
 **Revised:** 2026-06-10 — see Changelog
 **Author:** spec-writer (Claude), with Scott
