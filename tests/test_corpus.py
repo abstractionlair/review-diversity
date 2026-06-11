@@ -504,6 +504,34 @@ def _write_repos_file(dirpath, repo_path):
     return str(f)
 
 
+def test_wild_history_corrupt_timezone_skipped():
+    """Regression: git tolerates corrupt timezone offsets (+518:00 seen in a
+    2011 psf/requests commit); _utc_date must return None, not raise."""
+    import corpus.mine as mine_mod
+    assert mine_mod._utc_date("2011-09-08T02:38:50+518:00") is None
+    assert mine_mod._utc_date("2026-03-02T10:00:00+00:00") == "2026-03-02"
+
+
+def test_wild_history_non_utf8_commit_metadata(fixture_dir, work_dir):
+    """Regression: non-UTF-8 commit metadata (celery history) must not fail
+    the repo; subjects decode with replacement characters."""
+    import subprocess
+    repo_path, shas = fixture_dir
+    env = {"GIT_AUTHOR_DATE": "2026-03-10T10:00:00", "GIT_COMMITTER_DATE": "2026-03-10T10:00:00"}
+    target = Path(repo_path) / "cache.py"
+    target.write_text(target.read_text() + "Y = 2\n")
+    subprocess.run(["git", "add", "cache.py"], cwd=repo_path, check=True, capture_output=True)
+    # Commit message with invalid UTF-8 bytes (latin-1 e-acute), via -F -
+    msg = b"Fix d\xe9code crash in parser\n"
+    subprocess.run(["git", "-c", "i18n.commitEncoding=latin-1", "commit", "-F", "-"],
+                   cwd=repo_path, input=msg, check=True, capture_output=True,
+                   env={**__import__("os").environ, **env})
+    candidates_path = work_dir / "candidates.jsonl"
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    cands = _read_jsonl(candidates_path)
+    assert any("code crash in parser" in c["subject"] for c in cands)
+
+
 def test_finding_relative_cache_dir(fixture_dir, work_dir, monkeypatch):
     """Regression: mine.py with a RELATIVE --cache path (e.g. cache/repos)
     must clone correctly. The clone target is handed to git with

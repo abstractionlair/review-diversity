@@ -61,11 +61,15 @@ def _is_source(path: str) -> bool:
 
 def _git(args, cwd, check=True, text=True):
     """Run git in cwd; return CompletedProcess."""
+    # errors="replace": real repo histories contain non-UTF-8 commit
+    # metadata (e.g. latin-1 author names); subjects are only regex-matched
+    # and displayed, so replacement characters are acceptable.
     result = subprocess.run(
         ["git"] + args,
         cwd=str(cwd),
         capture_output=True,
         text=text,
+        errors="replace" if text else None,
     )
     if check and result.returncode != 0:
         raise subprocess.CalledProcessError(
@@ -138,9 +142,18 @@ def _log_commits(clone_path: Path) -> list[dict]:
     return commits
 
 
-def _utc_date(iso_datetime: str) -> str:
-    """Convert a strict-ISO datetime (with offset) to its UTC calendar date."""
-    dt = datetime.datetime.fromisoformat(iso_datetime)
+def _utc_date(iso_datetime: str) -> str | None:
+    """Convert a strict-ISO datetime (with offset) to its UTC calendar date.
+
+    Returns None for unparseable dates. Git tolerates corrupt timezone
+    offsets in old commits (observed in the wild: "+518:00" in a 2011
+    psf/requests commit); such commits are skipped by the caller rather
+    than failing the whole repo.
+    """
+    try:
+        dt = datetime.datetime.fromisoformat(iso_datetime)
+    except ValueError:
+        return None
     return dt.astimezone(datetime.timezone.utc).date().isoformat()
 
 
@@ -314,6 +327,10 @@ def _mine_repo(
         author_date = _utc_date(commit["author_date_raw"])
         committer_date = _utc_date(commit["committer_date_raw"])
         all_subjects.append(subject)
+
+        # Unparseable dates (corrupt timezone offsets in old commits): skip.
+        if author_date is None or committer_date is None:
+            continue
 
         # Filter 1: non-merge (exactly one parent)
         if len(parents) != 1:
