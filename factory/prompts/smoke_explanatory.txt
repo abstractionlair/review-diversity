@@ -8,7 +8,9 @@ You are a code reviewer. Identify locations in the code below that appear to con
 
 ## Code under review (solution.py)
 
-```python
+The code is shown with line numbers in the format `NNN| code`. Use those line numbers when reporting locations.
+
+```
 {solution_code}
 ```
 
@@ -25,9 +27,10 @@ or for a range:
     RATIONALE: <one sentence explanation of the suspected defect>
 
 Rules:
-- Report the line number(s) where the defect appears in the code above (1-based).
-- The RATIONALE must be a single sentence describing what appears to be wrong.
-- If you find nothing suspicious, output: none
-- Do NOT output anything other than finding blocks or "none".
-- Each finding block must have exactly one LOCATION line and one RATIONALE line.
+- Use the line numbers shown in the `NNN|` prefixes (1-based).
+- The RATIONALE must be a single non-empty sentence describing what appears to be wrong.
+- If you find nothing suspicious, output exactly: none
+- Do NOT output anything other than finding blocks, or the single word "none".
+- Each finding block must have exactly one LOCATION line followed by exactly one RATIONALE line.
+- Any output that deviates from this format is discarded as malformed.
 - Locations must use the exact format above: filename:line or filename:start-end.

@@ -10,7 +10,8 @@ Exit codes
 ----------
     0  success (success, exhausted, or aborted — all are data)
     1  API error after retries
-    2  missing OPENROUTER_API_KEY or bad arguments
+    2  missing OPENROUTER_API_KEY or bad arguments; namespace isolation
+       unavailable without --allow-unisolated (fail closed)
 """
 
 import argparse
@@ -31,6 +32,7 @@ _ROOT = _HERE.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from factory import _sandbox
 from factory._api import APIError, _call
 from factory._sandbox import run_suite
 
@@ -178,11 +180,28 @@ def main(argv=None, transport=None):
     ap.add_argument("--max-iters", type=int, default=8, help="Max iterations")
     ap.add_argument("--temp", type=float, default=0.7, help="Sampling temperature")
     ap.add_argument("--timeout", type=int, default=60, help="Per-suite timeout (seconds)")
+    ap.add_argument(
+        "--allow-unisolated", action="store_true",
+        help="Run suites without namespace isolation if unavailable "
+             "(default: fail closed)",
+    )
 
     args = ap.parse_args(argv)
 
     if transport is None and not os.environ.get("OPENROUTER_API_KEY"):
         print("error: OPENROUTER_API_KEY not set", file=sys.stderr)
+        sys.exit(2)
+
+    # Fail closed: refuse to run suites without namespace isolation unless
+    # explicitly waived (the isolation state is recorded in meta.jsonl).
+    isolated_state = _sandbox.ISOLATION_AVAILABLE
+    if not isolated_state and not args.allow_unisolated:
+        print(
+            "error: namespace isolation (unshare -U -p -n --mount-proc --fork) "
+            "is unavailable; refusing to run suites. Pass --allow-unisolated "
+            "to explicitly accept unisolated execution.",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     task_dir = Path(args.task)
@@ -310,6 +329,7 @@ def main(argv=None, transport=None):
             task_dir=run_dir,
             suite_file="tests/test_task.py",
             timeout=args.timeout,
+            allow_unisolated=args.allow_unisolated,
         )
 
         wall_time = time.time() - iter_start
@@ -322,6 +342,8 @@ def main(argv=None, transport=None):
         status_str = "PASS" if suite_result.returncode == 0 else f"FAIL({failed_count})"
         if suite_result.timed_out:
             status_str = "TIMEOUT"
+        if suite_result.tampered:
+            status_str = "TAMPERED"
         commit_msg = f"iter {iteration}: {status_str} pass={passed_count} fail={failed_count}"
         _git(["commit", "-m", commit_msg], cwd=run_dir)
         sha = _get_sha(run_dir)
@@ -331,21 +353,47 @@ def main(argv=None, transport=None):
         iter_meta = {
             "iteration": iteration,
             "sha": sha,
+            "returncode": suite_result.returncode,
             "passed": suite_result.passed,
             "failed": suite_result.failed,
+            "errored": suite_result.errored,
+            "skipped": suite_result.skipped,
+            "collection_errors": suite_result.collection_errors,
             "passed_count": passed_count,
             "failed_count": failed_count,
             "timed_out": suite_result.timed_out,
+            "tampered": suite_result.tampered,
+            "isolated": suite_result.isolated,
+            "allow_unisolated": args.allow_unisolated,
             "wall_time": round(wall_time, 2),
             "model": args.model,
             "temperature": args.temp,
         }
         meta_lines.append(iter_meta)
 
+        # Test-tamper: the suite execution modified test files inside the
+        # sandbox. The iteration fails loudly, a test-tamper event is
+        # recorded, and the run aborts.
+        if suite_result.tampered:
+            print(
+                f"error: TEST TAMPER detected at iteration {iteration} — "
+                "test files changed during suite execution; aborting run",
+                file=sys.stderr,
+            )
+            meta_lines.append({
+                "event": "test_tamper",
+                "iteration": iteration,
+                "sha": sha,
+                "detail": "test files changed during sandboxed suite execution",
+            })
+            outcome = "aborted"
+            break
+
         if suite_result.timed_out:
             print(f"  Iteration {iteration}: TIMEOUT", file=sys.stderr)
             continue
 
+        # Passing = suite returncode == 0, full stop.
         if suite_result.returncode == 0:
             outcome = "success"
             print(f"  Iteration {iteration}: all pass — done", file=sys.stderr)

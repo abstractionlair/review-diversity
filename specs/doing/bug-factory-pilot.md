@@ -370,8 +370,13 @@ second mini-pilot (e.g., harder-task steering) rather than a verdict.
 
 11. One-shot success → zero harvest records, counted in one-shot rate.
 12. `exhausted` runs → no harvest record, counted in yield denominator.
-13. A suite importing `solution.py` at module level gates correctly
-    against the stub (collection errors count as failures).
+13. A suite importing `solution.py` at module level and calling stubbed
+    code during import is REJECTED at gate 1: non-vacuousness requires at
+    least one genuinely failed test node with zero collection/import
+    errors. (Amended 2026-06-11 with the implementation micro-review:
+    collection errors are gate rejects, not acceptable failures — a
+    collection error parsing as "0 failed tests" was a corpus-corruption
+    path.)
 14. A trajectory whose every failing commit has the same failing-test
     set emits a primary and no probe.
 
@@ -434,6 +439,11 @@ second mini-pilot (e.g., harder-task steering) rather than a verdict.
 - Soft decision bands pre-stated for a legible go/no-go (finding #9).
 - Sandbox rules tightened and made testable (env scrub asserted, AC10);
   container isolation named a production prerequisite (finding #10).
+
+**1.1.1 (2026-06-11)** — edge case 13 amended per implementation
+micro-review: gate 1 requires ≥1 failed test node and zero collection
+errors (see reviews/implementations/factory-2026-06-11-gpt-5.5.md
+findings #2/#3).
 
 **1.0 (2026-06-10)** — initial draft.
 

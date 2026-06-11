@@ -9,7 +9,8 @@ Exit codes
 ----------
     0  success (including partial — rejected bundles are data)
     1  API error after retries
-    2  missing OPENROUTER_API_KEY
+    2  missing OPENROUTER_API_KEY; namespace isolation unavailable without
+       --allow-unisolated (fail closed)
 """
 
 import argparse
@@ -28,6 +29,7 @@ _ROOT = _HERE.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from factory import _sandbox
 from factory._api import APIError, _call
 from factory._sandbox import run_suite
 
@@ -68,70 +70,77 @@ def _parse_bundle(text: str) -> dict[str, str] | None:
 
 # ── Stub generation ───────────────────────────────────────────────────────────
 
-def _make_stub(reference_src: str) -> str:
-    """Replace every function/class body in reference.py with raise NotImplementedError.
+def _make_stub(reference_src: str) -> str | None:
+    """Build an importable, interface-preserving stub from reference.py.
 
-    Handles module-level functions and methods inside classes.
+    Every function/method body is replaced with `raise NotImplementedError`;
+    module-level constants, class definitions, imports and docstrings are
+    preserved so the stub imports cleanly and tests fail by *calling* stubbed
+    functions, never by failing to import names.
+
+    Returns None for shapes that cannot be stubbed safely (the caller must
+    reject the bundle with reason stub_unsupported):
+      - reference.py does not parse;
+      - reference.py defines no functions/methods at all;
+      - the produced stub does not compile.
     """
     try:
         tree = ast.parse(reference_src)
     except SyntaxError:
-        # If reference.py doesn't parse, return a trivially failing stub
-        return "raise NotImplementedError\n"
+        return None
 
-    lines = reference_src.splitlines(keepends=True)
+    stubbed_count = 0
 
-    # Collect (start_line, end_line) for function/method bodies to replace
-    # ast node lineno is 1-based
-    replacements: list[tuple[int, int, int]] = []  # (body_start, body_end, indent)
+    class _StubTransformer(ast.NodeTransformer):
+        def _stub_body(self, node):
+            nonlocal stubbed_count
+            stubbed_count += 1
+            node.body = [
+                ast.Raise(
+                    exc=ast.Name(id="NotImplementedError", ctx=ast.Load()),
+                    cause=None,
+                )
+            ]
+            return node
 
-    def _collect(node):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            body = node.body
-            if body:
-                # body[0] is the first statement; we want to replace from
-                # body[0].lineno to the end of the last statement
-                body_start = body[0].lineno
-                body_end = body[-1].end_lineno
-                # Indentation: col_offset of the function + 4
-                indent = node.col_offset + 4
-                replacements.append((body_start, body_end, indent))
-            # Don't recurse into nested functions (rare in stubs)
-        elif isinstance(node, ast.ClassDef):
-            for child in ast.walk(node):
-                if child is not node and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _collect(child)
+        def visit_FunctionDef(self, node):  # noqa: N802
+            return self._stub_body(node)
 
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            # Only top-level and class methods; skip nested (already handled)
-            _collect(node)
-        elif isinstance(node, ast.ClassDef):
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _collect(child)
+        def visit_AsyncFunctionDef(self, node):  # noqa: N802
+            return self._stub_body(node)
 
-    if not replacements:
-        return "raise NotImplementedError\n"
+        # ClassDef: generic_visit recurses into methods.
 
-    # Sort by start line, deduplicate
-    replacements = sorted(set(replacements), key=lambda x: x[0])
+    new_tree = _StubTransformer().visit(tree)
+    ast.fix_missing_locations(new_tree)
 
-    # Build output by replacing body lines
-    out_lines = list(lines)
-    # Work from bottom to top so line numbers stay valid
-    for body_start, body_end, indent in reversed(replacements):
-        # Replace lines [body_start-1 .. body_end-1] (0-indexed) with stub
-        stub_line = " " * indent + "raise NotImplementedError\n"
-        out_lines[body_start - 1 : body_end] = [stub_line]
+    if stubbed_count == 0:
+        # No functions to stub: a "reference" of bare expressions/constants
+        # cannot produce a meaningful failing stub.
+        return None
 
-    return "".join(out_lines)
+    try:
+        stub_src = ast.unparse(new_tree) + "\n"
+        compile(stub_src, "<stub>", "exec")
+    except (SyntaxError, ValueError):
+        return None
+    return stub_src
 
 
 # ── Coherence gate ────────────────────────────────────────────────────────────
 
-def _run_gate(bundle: dict[str, str], task_dir: Path, timeout: int = 60) -> tuple[bool, str]:
-    """Apply three-gate coherence check. Returns (passed, reason_if_failed)."""
+def _run_gate(
+    bundle: dict[str, str],
+    task_dir: Path,
+    timeout: int = 60,
+    allow_unisolated: bool = False,
+) -> tuple[bool, str]:
+    """Apply three-gate coherence check. Returns (passed, reason_if_failed).
+
+    Gate 1 requires at least one real FAILED test node and zero
+    collection/import errors against an importable interface-preserving
+    stub — a collection error does NOT count as non-vacuous.
+    """
     # Use module-level run_suite binding so tests can patch factory.generate.run_suite
     import factory.generate as _self_mod
     _run_suite = _self_mod.run_suite
@@ -140,28 +149,43 @@ def _run_gate(bundle: dict[str, str], task_dir: Path, timeout: int = 60) -> tupl
     tests_content = bundle["tests/test_task.py"]
     reference_content = bundle["reference.py"]
 
-    # Gate 1: suite fails against stub
+    # Gate 1: suite must genuinely FAIL against an importable stub
     stub_content = _make_stub(reference_content)
+    if stub_content is None:
+        return False, (
+            "stub_unsupported: reference.py shape cannot be stubbed "
+            "(unparseable, no functions, or stub does not compile)"
+        )
     result1 = _run_suite(
         task_dir=task_dir,
         suite_file=suite_file,
         timeout=timeout,
+        allow_unisolated=allow_unisolated,
         extra_files={
             "tests/test_task.py": tests_content,
             "solution.py": stub_content,
         },
     )
-    # Fail = non-zero exit (tests fail) OR collection error counts as failure
-    if result1.returncode == 0:
-        return False, "gate1_vacuous: suite passed against stub (vacuous suite)"
     if result1.timed_out:
         return False, "gate1_timeout: suite timed out against stub"
+    if result1.collection_errors:
+        return False, (
+            "gate1_collection_error: suite has collection/import errors "
+            f"against the stub ({result1.collection_errors}); a collection "
+            "error does not count as non-vacuous"
+        )
+    if not result1.failed:
+        return False, (
+            "gate1_vacuous: no failing test nodes against stub "
+            "(vacuous suite)"
+        )
 
     # Gate 2: suite passes against reference.py
     result2 = _run_suite(
         task_dir=task_dir,
         suite_file=suite_file,
         timeout=timeout,
+        allow_unisolated=allow_unisolated,
         extra_files={
             "tests/test_task.py": tests_content,
             "solution.py": reference_content,
@@ -177,6 +201,7 @@ def _run_gate(bundle: dict[str, str], task_dir: Path, timeout: int = 60) -> tupl
         task_dir=task_dir,
         suite_file=suite_file,
         timeout=timeout,
+        allow_unisolated=allow_unisolated,
         extra_files={
             "tests/test_task.py": tests_content,
             "solution.py": reference_content,
@@ -210,12 +235,29 @@ def main(argv=None, transport=None):
     ap.add_argument("--out", default="factory/pilot/tasks", help="Output directory")
     ap.add_argument("--temp", type=float, default=0.8, help="Sampling temperature")
     ap.add_argument("--timeout", type=int, default=60, help="Per-suite timeout (seconds)")
+    ap.add_argument(
+        "--allow-unisolated", action="store_true",
+        help="Run suites without namespace isolation if unavailable "
+             "(default: fail closed)",
+    )
 
     args = ap.parse_args(argv)
 
     # Check for API key (if using real transport)
     if transport is None and not os.environ.get("OPENROUTER_API_KEY"):
         print("error: OPENROUTER_API_KEY not set", file=sys.stderr)
+        sys.exit(2)
+
+    # Fail closed: refuse to run suites without namespace isolation unless
+    # explicitly waived.
+    isolated_state = _sandbox.ISOLATION_AVAILABLE
+    if not isolated_state and not args.allow_unisolated:
+        print(
+            "error: namespace isolation (unshare -U -p -n --mount-proc --fork) "
+            "is unavailable; refusing to run suites. Pass --allow-unisolated "
+            "to explicitly accept unisolated execution.",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     out_dir = Path(args.out)
@@ -262,6 +304,8 @@ def main(argv=None, transport=None):
                 "task_id": task_id,
                 "rejected_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "reason": reason,
+                "isolated": isolated_state,
+                "allow_unisolated": args.allow_unisolated,
             }
             (task_reject_dir / "gate.json").write_text(json.dumps(gate_info, indent=2))
             rejected += 1
@@ -275,7 +319,10 @@ def main(argv=None, transport=None):
             fpath.parent.mkdir(parents=True, exist_ok=True)
             fpath.write_text(content)
 
-        passed, reason = _run_gate(bundle, task_work_dir, timeout=args.timeout)
+        passed, reason = _run_gate(
+            bundle, task_work_dir, timeout=args.timeout,
+            allow_unisolated=args.allow_unisolated,
+        )
 
         if passed:
             # Save to accepted location
@@ -292,6 +339,8 @@ def main(argv=None, transport=None):
                 "temperature": args.temp,
                 "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "gate": "pass",
+                "isolated": isolated_state,
+                "allow_unisolated": args.allow_unisolated,
             }
             (task_out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
             coherent += 1
@@ -309,6 +358,8 @@ def main(argv=None, transport=None):
                 "task_id": task_id,
                 "rejected_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "reason": reason,
+                "isolated": isolated_state,
+                "allow_unisolated": args.allow_unisolated,
             }
             (task_reject_dir / "gate.json").write_text(json.dumps(gate_info, indent=2))
             rejected += 1

@@ -178,6 +178,7 @@ def _setup_run_dir(tmp: Path, task_dir: Path, iterations: list[dict]) -> Path:
         meta_lines.append({
             "iteration": i,
             "sha": sha,
+            "returncode": iter_info.get("returncode", 0 if not failed else 1),
             "passed": passed,
             "failed": failed,
             "passed_count": len(passed),
@@ -1185,17 +1186,20 @@ class TestFac12ExhaustedNoHarvest:
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# AC13: collection error counts as failure in gate
+# AC13 (revised by micro-review finding 2): a module-level import of solution
+# works against the interface-preserving stub (tests FAIL by calling stubbed
+# functions); a module-level CALL causes a collection error, which must NOT
+# count as non-vacuous — gate 1 rejects it.
 # ════════════════════════════════════════════════════════════════════════════
 
 class TestFac13CollectionError:
-    """AC13: a suite importing solution at module level gates correctly — collection errors count as failures."""
+    """Finding 2: collection errors never count as non-vacuous; stub is importable."""
 
-    def test_fac13_collection_error_counts_as_failure(self, tmp_path):
-        """Gate 1 uses stub; if solution.py raises at import → collection error → non-zero exit → gate passes."""
-        from factory.generate import _run_gate, _make_stub
+    def test_fac13_module_level_import_gates_correctly(self, tmp_path):
+        """A suite importing solution at module level passes the gate: the
+        stub imports cleanly and tests FAIL by calling the stubbed function."""
+        from factory.generate import _run_gate
 
-        # Test that imports solution at module level
         bundle = _make_bundle(
             test_src=(
                 "from solution import compute\n"
@@ -1209,26 +1213,20 @@ class TestFac13CollectionError:
         )
         task_dir = _write_bundle(tmp_path / "task", bundle)
 
-        # Stub: compute raises NotImplementedError at call time
-        # When imported, it doesn't crash (function defined, body raises)
-        # BUT: if test imports at module level and immediately calls, it raises
-        # The gate should detect returncode != 0
-
-        # Normal gate check: stub fails → gate1 OK, reference passes → gate2 OK
         passed, reason = _run_gate(bundle, task_dir, timeout=30)
         assert passed, f"Gate should pass for valid bundle, got: {reason}"
 
-    def test_fac13_module_level_call_causes_collection_failure(self, tmp_path):
-        """Suite that calls solution at module level fails gate 1 correctly."""
+    def test_fac13_module_level_call_collection_error_rejected(self, tmp_path):
+        """Finding 2: a suite that CALLS solution at module level produces a
+        collection error against the stub — that must NOT count as
+        non-vacuous; gate 1 rejects with a collection-error reason."""
         from factory.generate import _run_gate
 
-        # This test actually calls the function at module level — with the stub
-        # this causes NotImplementedError at collection time
         bundle = _make_bundle(
             test_src=(
                 "from solution import add\n"
                 "# Module-level call — causes collection error with stub\n"
-                "RESULT = add(1, 2)  # This will fail with stub\n"
+                "RESULT = add(1, 2)\n"
                 "def test_uses_result():\n"
                 "    assert RESULT == 3\n"
             ),
@@ -1236,10 +1234,49 @@ class TestFac13CollectionError:
         )
         task_dir = _write_bundle(tmp_path / "task", bundle)
 
-        # Gate 1: stub raises NotImplementedError at collection → non-zero exit → gate passes
-        # Gate 2: reference runs fine → passes
         passed, reason = _run_gate(bundle, task_dir, timeout=30)
-        assert passed, f"Gate should pass (collection error counts as failure): {reason}"
+        assert not passed, "Gate must REJECT a suite whose stub run is a collection error"
+        assert "collection" in reason.lower(), f"Expected collection-error reason, got: {reason}"
+
+    def test_fac13_finding2_stub_unsupported_reference_rejected(self, tmp_path):
+        """Finding 2: a reference.py shape that cannot be stubbed (syntax
+        error) is rejected with a stub_unsupported reason."""
+        from factory.generate import _run_gate, _make_stub
+
+        assert _make_stub("def broken(:\n") is None
+        assert _make_stub("X = 5\n") is None  # no functions at all
+
+        bundle = _make_bundle(reference_src="def broken(:\n")
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        passed, reason = _run_gate(bundle, task_dir, timeout=30)
+        assert not passed
+        assert "stub_unsupported" in reason
+
+    def test_fac13_finding2_stub_importable_preserves_constants(self, tmp_path):
+        """Finding 2: the stub is importable and preserves module-level
+        constants used by tests; one-line def bodies are handled."""
+        from factory.generate import _make_stub
+
+        reference = (
+            "DEFAULT_LIMIT = 10\n"
+            "def add(a, b): return a + b\n"   # one-line body
+            "class Calc:\n"
+            "    def mult(self, a, b):\n"
+            "        return a * b\n"
+        )
+        stub = _make_stub(reference)
+        assert stub is not None
+        # Importable: executes without error
+        namespace: dict = {}
+        exec(compile(stub, "<stub>", "exec"), namespace)
+        # Interface preserved
+        assert namespace["DEFAULT_LIMIT"] == 10
+        assert "add" in namespace and "Calc" in namespace
+        # Functions raise when called
+        with pytest.raises(NotImplementedError):
+            namespace["add"](1, 2)
+        with pytest.raises(NotImplementedError):
+            namespace["Calc"]().mult(2, 3)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1341,21 +1378,198 @@ class TestApiTranscript:
 # ════════════════════════════════════════════════════════════════════════════
 
 class TestSandboxHelpers:
-    """Verify sandbox parsing and env construction."""
+    """Verify sandbox structured parsing, isolation and env construction."""
 
-    def test_sandbox_parse_passed_failed(self, tmp_path):
-        """_parse_pytest_output correctly extracts PASSED/FAILED node IDs."""
-        from factory._sandbox import _parse_pytest_output
+    def test_finding08_junit_structured_results(self, tmp_path):
+        """Finding 8: pass/fail/skip node IDs parsed from --junit-xml output."""
+        from factory._sandbox import run_suite
 
-        output = (
-            "tests/test_task.py::test_foo PASSED\n"
-            "tests/test_task.py::test_bar FAILED\n"
-            "FAILED tests/test_task.py::test_baz - AssertionError\n"
+        bundle = _make_bundle(
+            test_src=(
+                "import pytest\n"
+                "from solution import add\n"
+                "def test_ok(): assert add(1, 2) == 3\n"
+                "def test_bad(): assert add(1, 2) == 99\n"
+                "def test_skipme(): pytest.skip('skip')\n"
+            ),
+            reference_src="def add(a, b): return a + b\n",
         )
-        passed, failed = _parse_pytest_output(output)
-        assert "tests/test_task.py::test_foo" in passed
-        assert "tests/test_task.py::test_bar" in failed
-        assert "tests/test_task.py::test_baz" in failed
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        result = run_suite(
+            task_dir=task_dir,
+            suite_file="tests/test_task.py",
+            timeout=30,
+            extra_files={"solution.py": "def add(a, b): return a + b\n"},
+        )
+        assert "tests/test_task.py::test_ok" in result.passed
+        assert "tests/test_task.py::test_bad" in result.failed
+        assert "tests/test_task.py::test_skipme" in result.skipped
+        assert result.collection_errors == []
+
+    def test_finding08_collection_error_captured(self, tmp_path):
+        """Finding 8: import-time failures land in collection_errors, not failed."""
+        from factory._sandbox import run_suite
+
+        bundle = _make_bundle(
+            test_src=(
+                "import nonexistent_module_xyz_for_test\n"
+                "def test_never_runs(): assert True\n"
+            ),
+            reference_src="def add(a, b): return a + b\n",
+        )
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        result = run_suite(
+            task_dir=task_dir,
+            suite_file="tests/test_task.py",
+            timeout=30,
+            extra_files={"solution.py": "def add(a, b): return a + b\n"},
+        )
+        assert result.returncode != 0
+        assert result.collection_errors, "Expected a collection error to be recorded"
+        assert result.failed == []
+
+    def test_finding08_adversarial_junit_rejected(self, tmp_path):
+        """Junit XML containing DOCTYPE/ENTITY declarations is refused."""
+        import xml.etree.ElementTree as ET
+        from factory._sandbox import _parse_junit
+
+        evil = tmp_path / "evil.xml"
+        evil.write_text(
+            '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]>'
+            "<testsuites><testsuite></testsuite></testsuites>"
+        )
+        with pytest.raises(ET.ParseError):
+            _parse_junit(evil, "tests/test_task.py")
+
+    def test_finding01_fail_closed_without_isolation(self, tmp_path):
+        """Finding 1: run_suite refuses to run when isolation is unavailable
+        unless allow_unisolated=True is passed explicitly."""
+        from factory import _sandbox
+        from factory._sandbox import run_suite, IsolationError
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        with mock.patch.object(_sandbox, "ISOLATION_AVAILABLE", False):
+            with pytest.raises(IsolationError):
+                run_suite(
+                    task_dir=task_dir,
+                    suite_file="tests/test_task.py",
+                    timeout=30,
+                    extra_files={"solution.py": "def add(a, b): return a + b\n"},
+                )
+            # Explicit waiver: runs, result records isolated=False
+            result = run_suite(
+                task_dir=task_dir,
+                suite_file="tests/test_task.py",
+                timeout=30,
+                extra_files={"solution.py": "def add(a, b): return a + b\n"},
+                allow_unisolated=True,
+            )
+            assert result.returncode == 0
+            assert result.isolated is False
+
+    @pytest.mark.skipif(
+        not __import__("factory._sandbox", fromlist=["ISOLATION_AVAILABLE"]).ISOLATION_AVAILABLE,
+        reason="namespace isolation unavailable in this environment",
+    )
+    def test_finding01_proc_environ_not_exfiltratable(self, tmp_path):
+        """Finding 1: suite code cannot read the harness environment via
+        /proc/*/environ — the private /proc shows only namespace processes."""
+        from factory._sandbox import run_suite
+
+        sentinel = "EXFIL-SENTINEL-9f2c1b"
+        bundle = _make_bundle(
+            test_src=(
+                "import os\n"
+                "def test_proc_environ_clean():\n"
+                "    found = []\n"
+                "    for pid in os.listdir('/proc'):\n"
+                "        if not pid.isdigit():\n"
+                "            continue\n"
+                "        try:\n"
+                "            with open(f'/proc/{pid}/environ', 'rb') as f:\n"
+                "                data = f.read()\n"
+                "        except OSError:\n"
+                "            continue\n"
+                f"        if b'{sentinel}' in data:\n"
+                "            found.append(pid)\n"
+                "    assert not found, f'harness env visible from sandbox: {found}'\n"
+            ),
+            reference_src="def add(a, b): return a + b\n",
+        )
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": sentinel}):
+            result = run_suite(
+                task_dir=task_dir,
+                suite_file="tests/test_task.py",
+                timeout=30,
+                extra_files={"solution.py": "def add(a, b): return a + b\n"},
+            )
+        assert result.isolated, "Expected isolated execution"
+        assert result.returncode == 0, (
+            f"/proc environ scan found the sentinel — exfiltration possible\n"
+            f"stdout: {result.stdout}"
+        )
+
+    def test_finding07_timeout_kills_process_group(self, tmp_path):
+        """Finding 7: a hanging suite (own process group) is killed on
+        timeout and run_suite returns promptly with timed_out=True."""
+        import time as _time
+        from factory._sandbox import run_suite
+
+        bundle = _make_bundle(
+            test_src=(
+                "import subprocess, sys, time\n"
+                "def test_hang():\n"
+                "    # spawn a child that outlives the test, then hang\n"
+                "    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "    time.sleep(60)\n"
+            ),
+            reference_src="def add(a, b): return a + b\n",
+        )
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        start = _time.time()
+        result = run_suite(
+            task_dir=task_dir,
+            suite_file="tests/test_task.py",
+            timeout=3,
+            extra_files={"solution.py": "def add(a, b): return a + b\n"},
+        )
+        elapsed = _time.time() - start
+        assert result.timed_out
+        assert elapsed < 20, f"timeout kill took too long ({elapsed:.1f}s) — group not killed?"
+
+    def test_finding09_test_tamper_detected(self, tmp_path):
+        """Finding 9: a suite that chmods the test file writable and modifies
+        it is flagged tampered=True (hash before/after)."""
+        from factory._sandbox import run_suite
+
+        bundle = _make_bundle(
+            test_src=(
+                "import os\n"
+                "def test_tamper():\n"
+                "    path = os.path.join(os.path.dirname(__file__), 'test_task.py')\n"
+                "    os.chmod(path, 0o644)\n"
+                "    with open(path, 'a') as f:\n"
+                "        f.write('# tampered\\n')\n"
+                "    assert True\n"
+            ),
+            reference_src="def add(a, b): return a + b\n",
+        )
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+
+        result = run_suite(
+            task_dir=task_dir,
+            suite_file="tests/test_task.py",
+            timeout=30,
+            extra_files={"solution.py": "def add(a, b): return a + b\n"},
+        )
+        assert result.tampered, "Expected tamper detection to trip"
 
     def test_sandbox_run_suite_basic(self, tmp_path):
         """run_suite executes a real test in a sandboxed temp dir."""
@@ -1412,3 +1626,746 @@ class TestCLIHelp:
             f"{script} --help returned {result.returncode}\n{result.stderr}"
         )
         assert "usage" in result.stdout.lower() or "Usage" in result.stdout
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Micro-review findings (2026-06-11) — per-finding tests not covered above.
+# Finding 1 (sandbox): TestSandboxHelpers.test_finding01_*
+# Finding 2 (gate):    TestFac13CollectionError.test_fac13_finding2_*
+# Finding 7 (timeout): TestSandboxHelpers.test_finding07_timeout_kills_process_group
+# Finding 8 (junit):   TestSandboxHelpers.test_finding08_*
+# Finding 9 (tamper):  TestSandboxHelpers.test_finding09_test_tamper_detected
+# ════════════════════════════════════════════════════════════════════════════
+
+class TestFinding01CLIFailClosed:
+    """Finding 1: CLIs fail closed (exit 2) without isolation; isolation
+    state is recorded in gate.json / meta.json / meta.jsonl artifacts."""
+
+    def test_finding01_generate_exits_2_without_isolation(self, tmp_path):
+        from factory import _sandbox
+        from factory import generate as gen_mod
+
+        transport = _fake_transport("irrelevant")
+        with mock.patch.object(_sandbox, "ISOLATION_AVAILABLE", False):
+            with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+                with pytest.raises(SystemExit) as exc_info:
+                    gen_mod.main(
+                        argv=["--model", "test/model", "--n", "1",
+                              "--out", str(tmp_path / "tasks")],
+                        transport=transport,
+                    )
+        assert exc_info.value.code == 2
+
+    def test_finding01_implement_exits_2_without_isolation(self, tmp_path):
+        from factory import _sandbox
+        from factory import implement as impl_mod
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        transport = _fake_transport("def add(a, b): return a + b\n")
+        with mock.patch.object(_sandbox, "ISOLATION_AVAILABLE", False):
+            with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+                with pytest.raises(SystemExit) as exc_info:
+                    impl_mod.main(
+                        argv=["--task", str(task_dir), "--model", "test/model",
+                              "--out", str(tmp_path / "runs")],
+                        transport=transport,
+                    )
+        assert exc_info.value.code == 2
+
+    def test_finding01_harvest_exits_2_without_isolation(self, tmp_path):
+        from factory import _sandbox
+        from factory import harvest as harv_mod
+
+        runs_dir = tmp_path / "runs"
+        runs_dir.mkdir()
+        with mock.patch.object(_sandbox, "ISOLATION_AVAILABLE", False):
+            with pytest.raises(SystemExit) as exc_info:
+                harv_mod.main(argv=["--runs", str(runs_dir),
+                                    "--out", str(tmp_path / "harvest.jsonl")])
+        assert exc_info.value.code == 2
+
+    def test_finding01_generate_records_isolation_state(self, tmp_path):
+        """generate.py end-to-end with a fake transport: accepted bundle's
+        meta.json carries the isolation state."""
+        from factory import generate as gen_mod
+
+        bundle = _make_bundle()
+        transport = _fake_transport(_make_generator_output(bundle))
+        out_dir = tmp_path / "tasks"
+
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+            gen_mod.main(
+                argv=["--model", "test/model", "--n", "1", "--out", str(out_dir)],
+                transport=transport,
+            )
+
+        accepted = [d for d in out_dir.iterdir()
+                    if d.is_dir() and not d.name.startswith("_")]
+        assert len(accepted) == 1, f"Expected 1 accepted bundle, got {accepted}"
+        meta = json.loads((accepted[0] / "meta.json").read_text())
+        assert "isolated" in meta
+        assert "allow_unisolated" in meta
+
+    def test_finding01_implement_records_isolation_state(self, tmp_path):
+        """implement.py meta.jsonl iteration records carry isolated flag."""
+        from factory import implement as impl_mod
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        out_dir = tmp_path / "runs"
+        transport = _fake_transport("def add(a, b):\n    return a + b\n")
+
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+            impl_mod.main(
+                argv=["--task", str(task_dir), "--model", "test/model",
+                      "--out", str(out_dir), "--max-iters", "2"],
+                transport=transport,
+            )
+
+        run_dir = next(d for d in out_dir.iterdir() if d.is_dir())
+        lines = [json.loads(l) for l in (run_dir / "meta.jsonl").read_text().splitlines() if l.strip()]
+        iters = [l for l in lines if "iteration" in l and "event" not in l]
+        assert iters
+        assert all("isolated" in r for r in iters)
+
+
+class TestFinding03StructuredOutcomes:
+    """Finding 3: meta.jsonl records suite returncode; harvest re-verifies
+    both states by re-running the suite."""
+
+    def test_finding03_meta_records_returncode(self, tmp_path):
+        from factory import implement as impl_mod
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        out_dir = tmp_path / "runs"
+        transport = _counting_transport([
+            "def add(a, b):\n    return a - b\n",   # wrong
+            "def add(a, b):\n    return a + b\n",   # correct
+        ])
+
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+            impl_mod.main(
+                argv=["--task", str(task_dir), "--model", "test/model",
+                      "--out", str(out_dir), "--max-iters", "4"],
+                transport=transport,
+            )
+
+        run_dir = next(d for d in out_dir.iterdir() if d.is_dir())
+        lines = [json.loads(l) for l in (run_dir / "meta.jsonl").read_text().splitlines() if l.strip()]
+        iters = [l for l in lines if "iteration" in l and "event" not in l]
+        assert len(iters) == 2
+        assert iters[0]["returncode"] != 0, "failing iteration must record non-zero returncode"
+        assert iters[1]["returncode"] == 0, "passing iteration must record returncode 0"
+        for r in iters:
+            for field in ("errored", "skipped", "collection_errors"):
+                assert field in r
+
+    def test_finding03_harvest_reverification_catches_lying_meta(self, tmp_path):
+        """A run whose meta claims the last pre-pass iteration failed, but
+        whose committed code actually PASSES the suite, must be skipped by
+        re-verification (no record emitted)."""
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir",
+            task_dir,
+            [
+                # Committed code is CORRECT but the meta lies (claims failure)
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": [],
+                 "failed": ["tests/test_task.py::test_add_basic"],
+                 "returncode": 1},
+                # Different bytes, also correct, recorded as passing
+                {"solution_code": "def add(a, b):\n    return a + b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": [], "returncode": 0},
+            ]
+        )
+        run_name = "t1-gen__testmodel__20260101T000000"
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / run_name))
+
+        out_path = tmp_path / "harvest.jsonl"
+        from factory import harvest as harv_mod
+        with pytest.raises(SystemExit) as exc_info:
+            harv_mod.main(argv=["--runs", str(runs_dir), "--out", str(out_path)])
+        assert exc_info.value.code == 0
+
+        content = out_path.read_text().strip()
+        assert content == "", (
+            "harvest must not emit a record whose buggy state actually passes"
+        )
+
+
+class TestFinding04ScreenBlindedStage1:
+    """Finding 4: stage 1 displays a blinded sequential ID and ONLY task
+    text + buggy code — no bug_id, probe flag, or model/run identity."""
+
+    def _harvest_record(self):
+        return {
+            "bug_id": "t1-gen__secretmodel__20260101T000000",
+            "probe": False,
+            "task_id": "t1-gen",
+            "run_id": "t1-gen__secretmodel__20260101T000000",
+            "generator_model": "test/gen",
+            "implementer_model": "vendor/secretmodel",
+            "buggy_sha": "abc1234",
+            "fix_sha": "def5678",
+            "iterations_total": 3,
+            "buggy_iteration": 2,
+            "failing_tests": ["tests/test_task.py::test_x"],
+            "failing_test_count": 1,
+            "prior_failing_iterations": 1,
+            "fix_diff_lines": 3,
+            "fix_hunk_count": 1,
+            "harvested_at": "2026-06-11T00:00:00Z",
+        }
+
+    def test_finding04_stage1_display_blinded(self, tmp_path):
+        harvest_path = tmp_path / "harvest.jsonl"
+        out_path = tmp_path / "screen.jsonl"
+        harvest_path.write_text(json.dumps(self._harvest_record()) + "\n")
+
+        stdin_text = "\n".join([
+            "14-16", "missing edge case",            # stage 1
+            "partial", "y", "entailed", "logic",     # stage 2 ...
+            "arithmetic", "local", "yes", "moderate",
+            "some note", "",                          # note, acceptable (Enter)
+        ]) + "\n"
+
+        result = subprocess.run(
+            [sys.executable, str(_ROOT / "factory" / "screen.py"),
+             "--harvest", str(harvest_path), "--out", str(out_path)],
+            input=stdin_text, capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+
+        stdout = result.stdout
+        marker = stdout.find("Stage 2 reveal")
+        assert marker != -1, "Stage 2 marker missing from output"
+        pre_reveal = stdout[:marker]
+
+        # Blinded ID shown before reveal
+        assert "screen-001" in pre_reveal
+        # Identity and oracle info absent before reveal
+        assert "secretmodel" not in pre_reveal, "run/model identity leaked at stage 1"
+        assert "t1-gen__secretmodel" not in pre_reveal, "bug_id leaked at stage 1"
+        assert "Probe" not in pre_reveal, "probe flag leaked at stage 1"
+        assert "test_x" not in pre_reveal, "failing test names leaked at stage 1"
+        # After reveal, identity IS shown
+        post_reveal = stdout[marker:]
+        assert "t1-gen__secretmodel" in post_reveal
+
+    def test_finding05_screen_record_carries_harvest_fields(self, tmp_path):
+        """Finding 5: complete screen records carry probe, task_id, run_id,
+        buggy_sha, fix_sha from the harvest record."""
+        harvest_path = tmp_path / "harvest.jsonl"
+        out_path = tmp_path / "screen.jsonl"
+        rec = self._harvest_record()
+        harvest_path.write_text(json.dumps(rec) + "\n")
+
+        stdin_text = "\n".join([
+            "14-16", "missing edge case",
+            "partial", "y", "entailed", "logic",
+            "arithmetic", "local", "yes", "moderate",
+            "some note", "",
+        ]) + "\n"
+
+        result = subprocess.run(
+            [sys.executable, str(_ROOT / "factory" / "screen.py"),
+             "--harvest", str(harvest_path), "--out", str(out_path)],
+            input=stdin_text, capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+
+        records = [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        full = [r for r in records if not r.get("_stage")]
+        assert full
+        record = full[-1]
+        assert record["probe"] == rec["probe"]
+        assert record["task_id"] == rec["task_id"]
+        assert record["run_id"] == rec["run_id"]
+        assert record["buggy_sha"] == rec["buggy_sha"]
+        assert record["fix_sha"] == rec["fix_sha"]
+
+    def test_finding11_partial_resumes_into_stage2(self, tmp_path):
+        """Finding 11: a persisted stage-1 partial resumes INTO stage 2 —
+        stage-1 answers preserved read-only, stage-2 fields prompted."""
+        harvest_path = tmp_path / "harvest.jsonl"
+        out_path = tmp_path / "screen.jsonl"
+        rec = self._harvest_record()
+        harvest_path.write_text(json.dumps(rec) + "\n")
+
+        partial = {
+            "bug_id": rec["bug_id"],
+            "suspected_spans": [{"file": "solution.py", "start": 7, "end": 9}],
+            "expected_behavior_note": "recorded before interruption",
+            "_stage": 1,
+        }
+        out_path.write_text(json.dumps(partial) + "\n")
+
+        # Stage-2-only stdin (no stage-1 answers)
+        stdin_text = "\n".join([
+            "partial", "y", "entailed", "logic",
+            "arithmetic", "local", "yes", "moderate",
+            "resumed", "",
+        ]) + "\n"
+
+        result = subprocess.run(
+            [sys.executable, str(_ROOT / "factory" / "screen.py"),
+             "--harvest", str(harvest_path), "--out", str(out_path)],
+            input=stdin_text, capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        # Resume notice + stage-1 recap shown
+        assert "resuming" in result.stdout.lower()
+
+        records = [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        full = [r for r in records if not r.get("_stage")]
+        assert full, "partial was skipped instead of resumed into stage 2"
+        record = full[-1]
+        # Stage-1 answers preserved from the partial
+        assert record["screener_spans"] == partial["suspected_spans"]
+        assert record["expected_behavior_note"] == "recorded before interruption"
+        assert record["matched_oracle"] == "partial"
+        assert record["note"] == "resumed"
+
+    def test_finding12_invalid_acceptable_spans_reprompts(self, tmp_path):
+        """Finding 12: invalid acceptable_spans input re-prompts; the valid
+        retry is recorded (no silent fallback to suspected_spans)."""
+        harvest_path = tmp_path / "harvest.jsonl"
+        out_path = tmp_path / "screen.jsonl"
+        rec = self._harvest_record()
+        harvest_path.write_text(json.dumps(rec) + "\n")
+
+        stdin_text = "\n".join([
+            "14-16", "missing edge case",
+            "partial", "y", "entailed", "logic",
+            "arithmetic", "local", "yes", "moderate",
+            "note",
+            "garbage!!!",   # invalid acceptable_spans -> must re-prompt
+            "20-22",        # valid retry
+        ]) + "\n"
+
+        result = subprocess.run(
+            [sys.executable, str(_ROOT / "factory" / "screen.py"),
+             "--harvest", str(harvest_path), "--out", str(out_path)],
+            input=stdin_text, capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+
+        records = [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        full = [r for r in records if not r.get("_stage")]
+        assert full
+        spans = full[-1]["acceptable_spans"]
+        assert spans == [{"file": "solution.py", "start": 20, "end": 22}], (
+            f"invalid input silently fell back instead of re-prompting: {spans}"
+        )
+
+
+class TestFinding06HarvestBugIds:
+    """Finding 6: bug_id = run_dir.name (+ __probe); collision with an
+    existing distinct record exits 2."""
+
+    def _build_qualifying_run(self, tmp_path, runs_dir, run_name):
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir",
+            task_dir,
+            [
+                {"solution_code": "def add(a,b): return a-b\n",
+                 "passed": ["tests/test_task.py::test_add_zero"],
+                 "failed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_neg"]},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": []},
+            ]
+        )
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / run_name))
+
+    def test_finding06_bug_id_is_run_dir_name(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        run_name = "t1-gen__testmodel__20260101T000000"
+        self._build_qualifying_run(tmp_path, runs_dir, run_name)
+
+        out_path = tmp_path / "harvest.jsonl"
+        from factory import harvest as harv_mod
+        with pytest.raises(SystemExit) as exc_info:
+            harv_mod.main(argv=["--runs", str(runs_dir), "--out", str(out_path)])
+        assert exc_info.value.code == 0
+
+        records = [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        primaries = [r for r in records if not r.get("probe")]
+        assert primaries
+        assert primaries[0]["bug_id"] == run_name
+        probes = [r for r in records if r.get("probe")]
+        for p in probes:
+            assert p["bug_id"] == f"{run_name}__probe"
+
+    def test_finding06_collision_with_distinct_record_exits_2(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        run_name = "t1-gen__testmodel__20260101T000000"
+        self._build_qualifying_run(tmp_path, runs_dir, run_name)
+
+        # Pre-existing harvest file with the SAME bug_id but DIFFERENT content
+        out_path = tmp_path / "harvest.jsonl"
+        out_path.write_text(json.dumps({
+            "bug_id": run_name,
+            "probe": False,
+            "task_id": "t1-gen",
+            "run_id": run_name,
+            "buggy_sha": "completely-different",
+            "fix_sha": "also-different",
+            "failing_tests": ["tests/test_task.py::test_other"],
+            "harvested_at": "2026-01-01T00:00:00Z",
+        }) + "\n")
+
+        from factory import harvest as harv_mod
+        with pytest.raises(SystemExit) as exc_info:
+            harv_mod.main(argv=["--runs", str(runs_dir), "--out", str(out_path)])
+        assert exc_info.value.code == 2, (
+            "collision with an existing distinct record must exit 2"
+        )
+
+
+class TestFinding09ImplementTamperEvent:
+    """Finding 9 (loop level): a tampered suite run fails the iteration
+    loudly, records a test_tamper event, and aborts the run."""
+
+    def test_finding09_implement_records_tamper_event(self, tmp_path):
+        from factory._sandbox import SuiteResult
+        from factory import implement as impl_mod
+
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        out_dir = tmp_path / "runs"
+        transport = _fake_transport("def add(a, b):\n    return a + b\n")
+
+        def tampered_run_suite(**kwargs):
+            return SuiteResult(
+                returncode=0, passed=["tests/test_task.py::test_add_basic"],
+                failed=[], stdout="", stderr="", tampered=True, isolated=True,
+            )
+
+        with mock.patch("factory.implement.run_suite", tampered_run_suite):
+            with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+                impl_mod.main(
+                    argv=["--task", str(task_dir), "--model", "test/model",
+                          "--out", str(out_dir), "--max-iters", "4"],
+                    transport=transport,
+                )
+
+        run_dir = next(d for d in out_dir.iterdir() if d.is_dir())
+        lines = [json.loads(l) for l in (run_dir / "meta.jsonl").read_text().splitlines() if l.strip()]
+        events = [l for l in lines if l.get("event") == "test_tamper"]
+        outcomes = [l for l in lines if "outcome" in l and len(l) == 1]
+        assert events, "test_tamper event not recorded in meta.jsonl"
+        assert outcomes and outcomes[-1]["outcome"] == "aborted"
+        # The tampered iteration did NOT count as a success
+        iters = [l for l in lines if "iteration" in l and "event" not in l]
+        assert iters[0]["tampered"] is True
+
+
+class TestFinding10HarvestRoundTrip:
+    """Finding 10: applied diff must byte-match the content at the target
+    commit; a mismatch skips the record with a reason in the summary."""
+
+    def test_finding10_roundtrip_mismatch_skips_record(self, tmp_path, capsys):
+        bundle = _make_bundle()
+        task_dir = _write_bundle(tmp_path / "task", bundle)
+        runs_dir = tmp_path / "runs"
+
+        run_dir = _setup_run_dir(
+            tmp_path / "rdir",
+            task_dir,
+            [
+                {"solution_code": "def add(a,b): return a-b\n",
+                 "passed": ["tests/test_task.py::test_add_zero"],
+                 "failed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_neg"]},
+                {"solution_code": "def add(a,b): return a+b\n",
+                 "passed": ["tests/test_task.py::test_add_basic",
+                            "tests/test_task.py::test_add_zero",
+                            "tests/test_task.py::test_add_neg"],
+                 "failed": []},
+            ]
+        )
+        run_name = "t1-gen__testmodel__20260101T000000"
+        import shutil
+        shutil.copytree(str(run_dir), str(runs_dir / run_name))
+
+        # Doctored diff: applies cleanly to the buggy state but produces
+        # content that does NOT byte-match the fix state.
+        doctored_diff = (
+            "--- a/solution.py\n"
+            "+++ b/solution.py\n"
+            "@@ -1 +1 @@\n"
+            "-def add(a,b): return a-b\n"
+            "+def add(a,b): return a+b+0\n"
+        )
+
+        out_path = tmp_path / "harvest.jsonl"
+        from factory import harvest as harv_mod
+        with mock.patch("factory.harvest._get_diff", return_value=doctored_diff):
+            with pytest.raises(SystemExit) as exc_info:
+                harv_mod.main(argv=["--runs", str(runs_dir), "--out", str(out_path)])
+            assert exc_info.value.code == 0
+
+        content = out_path.read_text().strip()
+        assert content == "", "record with round-trip mismatch must be skipped"
+        captured = capsys.readouterr()
+        assert "round-trip" in (captured.err + captured.out).lower()
+
+
+class TestFinding12SmokeAnswerKey:
+    """Finding 12: smoke answer key is curated acceptable_spans only; no
+    curated set -> ineligible; finding 5: probes excluded."""
+
+    def _screen_record(self, **overrides) -> dict:
+        rec = {
+            "bug_id": "t1-gen__model__20260101T000000",
+            "probe": False,
+            "task_id": "t1-gen",
+            "run_id": "t1-gen__model__20260101T000000",
+            "buggy_sha": "abc1234",
+            "fix_sha": "def5678",
+            "screener_spans": [{"file": "solution.py", "start": 10, "end": 12}],
+            "expected_behavior_note": "test",
+            "matched_oracle": "yes",
+            "nl_visible": "y",
+            "contract_completeness": "entailed",
+            "bug_type": "logic",
+            "task_domain": "arithmetic",
+            "structural": "local",
+            "single_bug_likely": "yes",
+            "interest": "moderate",
+            "note": "",
+            "fix_spans": [{"file": "solution.py", "start": 10, "end": 12}],
+            "acceptable_spans": [{"file": "solution.py", "start": 10, "end": 12}],
+            "decided_at": "2026-06-11T00:00:00Z",
+        }
+        rec.update(overrides)
+        return rec
+
+    def _run_smoke(self, tmp_path, records, transport=None):
+        screen_path = tmp_path / "screen.jsonl"
+        out_path = tmp_path / "smoke.jsonl"
+        screen_path.write_text(
+            "".join(json.dumps(r) + "\n" for r in records)
+        )
+        if transport is None:
+            transport = _fake_transport("solution.py:10-12")
+
+        from factory import smoke_review as sm_mod
+        buggy_code = "\n".join(f"line {i}" for i in range(1, 20)) + "\n"
+        with mock.patch("factory.smoke_review._get_buggy_code", return_value=buggy_code):
+            with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}):
+                with pytest.raises(SystemExit) as exc_info:
+                    sm_mod.main(
+                        argv=["--screen", str(screen_path),
+                              "--models", "test/model",
+                              "--out", str(out_path)],
+                        transport=transport,
+                    )
+                assert exc_info.value.code == 0
+        if out_path.exists():
+            return [json.loads(l) for l in out_path.read_text().splitlines() if l.strip()]
+        return []
+
+    def test_finding12_no_curated_spans_ineligible(self, tmp_path):
+        """matched_oracle == 'no' (no acceptable_spans) -> never reviewed,
+        even when screener_spans exist and nl_visible is y."""
+        records = [self._screen_record(
+            matched_oracle="no", nl_visible="y", acceptable_spans=None,
+        )]
+        out = self._run_smoke(tmp_path, records)
+        assert out == [], "bug without curated span set must be ineligible"
+
+    def test_finding12_screener_spans_never_answer_key(self, tmp_path):
+        """_get_answer_spans returns only acceptable_spans, never
+        screener_spans or fix_spans directly."""
+        from factory.smoke_review import _get_answer_spans
+
+        rec = self._screen_record(acceptable_spans=None)
+        assert _get_answer_spans(rec) is None
+        rec2 = self._screen_record()
+        assert _get_answer_spans(rec2) == rec2["acceptable_spans"]
+
+    def test_finding05_probes_excluded_from_smoke(self, tmp_path):
+        records = [self._screen_record(
+            bug_id="t1-gen__model__20260101T000000__probe", probe=True,
+        )]
+        out = self._run_smoke(tmp_path, records)
+        assert out == [], "probe records must be excluded from smoke review"
+
+    def test_finding15_prompt_has_line_numbers_and_dual_columns(self, tmp_path):
+        """Finding 15: solution code rendered with NNN| line numbers in the
+        prompt (both variants); records carry hit (±3) and hit_exact
+        separately."""
+        captured_prompts = []
+        # Variant-appropriate outputs: point_only first, then explanatory.
+        responses = iter([
+            "solution.py:10-12",
+            "LOCATION: solution.py:10-12\nRATIONALE: looks wrong",
+        ])
+
+        def capturing_transport(req):
+            captured_prompts.append(req["messages"][0]["content"])
+            return {
+                "choices": [{"message": {"content": next(responses)}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+            }
+
+        records = [self._screen_record()]
+        out = self._run_smoke(tmp_path, records, transport=capturing_transport)
+
+        assert len(captured_prompts) == 2, "expected both prompt variants"
+        for prompt in captured_prompts:
+            assert "  1| " in prompt, "code not rendered with NNN| line numbers"
+            assert " 10| " in prompt
+        assert out
+        for r in out:
+            assert "hit" in r and "hit_exact" in r
+            # exact claim 10-12 vs answer 10-12: both columns true
+            assert r["hit"] is True, f"{r['variant']}: expected ±3 hit"
+            assert r["hit_exact"] is True, f"{r['variant']}: expected exact hit"
+
+    def test_finding15_exact_vs_tolerance_distinct(self, tmp_path):
+        """A claim 3 lines off is a ±3 hit but not an exact hit."""
+        responses = iter([
+            "solution.py:15",
+            "LOCATION: solution.py:15\nRATIONALE: looks wrong",
+        ])
+
+        def transport(req):
+            return {
+                "choices": [{"message": {"content": next(responses)}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+            }
+
+        records = [self._screen_record()]
+        out = self._run_smoke(tmp_path, records, transport=transport)
+        assert out
+        for r in out:
+            assert r["hit"] is True, f"{r['variant']}: claim at distance 3 should hit at ±3"
+            assert r["hit_exact"] is False, f"{r['variant']}: claim at distance 3 is not exact"
+
+
+class TestFinding13StrictGrammar:
+    """Finding 13: strict response grammar in both smoke parsers."""
+
+    def test_finding13_point_only_extra_prose_malformed(self):
+        from factory.smoke_review import _parse_point_only_output
+
+        locs, malformed = _parse_point_only_output(
+            "I think the bug is here:\nsolution.py:10"
+        )
+        assert malformed, "extra prose line must mark output malformed"
+        assert locs == [{"file": "solution.py", "start": 10, "end": 10}], (
+            "valid locations must still be recorded for diagnostics"
+        )
+
+    def test_finding13_point_only_mixed_none_malformed(self):
+        from factory.smoke_review import _parse_point_only_output
+
+        locs, malformed = _parse_point_only_output("none\nsolution.py:5")
+        assert malformed, "'none' mixed with locations must be malformed"
+
+    def test_finding13_point_only_invalid_location_malformed(self):
+        from factory.smoke_review import _parse_point_only_output
+
+        locs, malformed = _parse_point_only_output("solution.py:0")
+        assert malformed, "line 0 is an invalid location"
+        locs, malformed = _parse_point_only_output("solution.py:10-5")
+        assert malformed, "reversed range is an invalid location"
+
+    def test_finding13_point_only_valid_not_malformed(self):
+        from factory.smoke_review import _parse_point_only_output
+
+        locs, malformed = _parse_point_only_output("solution.py:10\nsolution.py:20-22")
+        assert not malformed
+        assert len(locs) == 2
+
+    def test_finding13_explanatory_missing_rationale_malformed(self):
+        from factory.smoke_review import _parse_explanatory_output
+
+        locs, malformed = _parse_explanatory_output("LOCATION: solution.py:10")
+        assert malformed, "LOCATION without RATIONALE must be malformed"
+        assert locs == [{"file": "solution.py", "start": 10, "end": 10}]
+
+        locs, malformed = _parse_explanatory_output(
+            "LOCATION: solution.py:10\nLOCATION: solution.py:20\nRATIONALE: bad"
+        )
+        assert malformed, "two LOCATIONs sharing one RATIONALE must be malformed"
+
+    def test_finding13_explanatory_extra_line_malformed(self):
+        from factory.smoke_review import _parse_explanatory_output
+
+        locs, malformed = _parse_explanatory_output(
+            "Here are my findings:\n"
+            "LOCATION: solution.py:10\n"
+            "RATIONALE: off-by-one in the loop bound\n"
+        )
+        assert malformed, "extra prose line must mark output malformed"
+        assert locs == [{"file": "solution.py", "start": 10, "end": 10}]
+
+    def test_finding13_explanatory_valid_block_not_malformed(self):
+        from factory.smoke_review import _parse_explanatory_output
+
+        locs, malformed = _parse_explanatory_output(
+            "LOCATION: solution.py:10-12\n"
+            "RATIONALE: off-by-one in the loop bound\n"
+            "LOCATION: solution.py:20\n"
+            "RATIONALE: missing None guard\n"
+        )
+        assert not malformed
+        assert len(locs) == 2
+
+    def test_finding13_malformed_gets_no_hit_credit(self, tmp_path):
+        """End-to-end: malformed output with an otherwise-hitting location
+        scores hit=False; valid locations still recorded (point variant)."""
+        helper = TestFinding12SmokeAnswerKey()
+        records = [helper._screen_record()]
+        # Both variants get prose-prefixed output: malformed under both
+        # grammars; the point variant still recovers the location line.
+        out = helper._run_smoke(
+            tmp_path, records,
+            transport=_fake_transport("The bug is here:\nsolution.py:10-12"),
+        )
+        assert out
+        for r in out:
+            assert r["malformed"] is True
+            assert r["hit"] is False, "malformed output must get no hit credit"
+        point_recs = [r for r in out if r["variant"] == "point_only"]
+        assert point_recs
+        for r in point_recs:
+            assert r["claimed_locations"], "valid locations still recorded for diagnostics"
+
+
+class TestFinding14FilePathEquality:
+    """Finding 14: span overlap requires normalized file-path equality."""
+
+    def test_finding14_different_file_no_overlap(self):
+        from factory.smoke_review import _spans_overlap
+
+        a = {"file": "other.py", "start": 10, "end": 12}
+        b = {"file": "solution.py", "start": 10, "end": 12}
+        assert not _spans_overlap(a, b, tolerance=3)
+
+    def test_finding14_normalized_paths_equal(self):
+        from factory.smoke_review import _spans_overlap
+
+        a = {"file": "./solution.py", "start": 10, "end": 12}
+        b = {"file": "solution.py", "start": 10, "end": 12}
+        assert _spans_overlap(a, b, tolerance=0)

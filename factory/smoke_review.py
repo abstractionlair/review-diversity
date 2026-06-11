@@ -1,5 +1,19 @@
 """Smoke review: run models over screened bugs and score against curated spans.
 
+Eligibility: complete screen records only, probes excluded, and the bug
+must carry a curated answer-key span set (acceptable_spans — captured at
+stage 2 when the screener's suspicion matched the oracle, or explicitly
+confirmed fix spans). Raw screener_spans are never used as an answer key.
+
+Code under review is rendered WITH line numbers ("NNN| " format) in both
+prompt variants; scoring reports exact-overlap and ±3-line overlap as
+separate columns (±3 is the pre-registered primary).
+
+Both parsers enforce a strict response grammar: any extra/unparseable
+line, missing RATIONALE, mixed none+locations, or invalid location marks
+the output malformed (no hit credit); valid parsed locations are still
+recorded for diagnostics.
+
 Usage
 -----
     python factory/smoke_review.py --screen factory/pilot/screen.jsonl \\
@@ -18,6 +32,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,6 +48,21 @@ from factory._api import APIError, _call
 
 def _load_prompt(name: str) -> str:
     return (_HERE / "prompts" / name).read_text()
+
+
+def _number_lines(code: str) -> str:
+    """Render code with 'NNN| ' line-number prefixes (1-based)."""
+    return "\n".join(
+        f"{i:3d}| {line}" for i, line in enumerate(code.splitlines(), 1)
+    )
+
+
+def _render_prompt(template: str, task_md: str, code: str) -> str:
+    return (
+        template
+        .replace("{task_md}", task_md)
+        .replace("{solution_code}", _number_lines(code))
+    )
 
 
 # ── Span parsing (same as curate.py / screen.py) ─────────────────────────────
@@ -66,81 +96,139 @@ def _parse_span(token: str, default_file: str = "solution.py") -> dict | None:
     return {"file": file_part, "start": start, "end": end}
 
 
-# ── Location parsing from model output ───────────────────────────────────────
+# ── Location parsing from model output (strict grammar, finding 13) ──────────
+
+_LOCATION_RE = re.compile(r"^(?:(?P<file>[\w./-]+):)?(?P<range>\d+(?:-\d+)?)$")
+
+
+def _parse_location_token(token: str) -> dict | None:
+    """Parse a single 'file:N', 'file:N-M', 'N', or 'N-M' token strictly."""
+    m = _LOCATION_RE.match(token.strip())
+    if not m:
+        return None
+    file_part = m.group("file") or "solution.py"
+    return _parse_span(f"{file_part}:{m.group('range')}")
+
 
 def _parse_point_only_output(text: str) -> tuple[list[dict], bool]:
-    """Parse point-only prompt output.
+    """Parse point-only output under a strict grammar.
 
-    Expected format: one location per line: solution.py:<line> or solution.py:<start>-<end>
-    or 'none'.
+    Valid outputs are EITHER the single token 'none' OR one location per
+    line ('solution.py:N' / 'solution.py:N-M'; bare 'N'/'N-M' tolerated).
+    Any extra/unparseable line, a 'none' mixed with locations, or an
+    invalid location (e.g. 0, reversed range) marks the output malformed.
+    Valid parsed locations are still returned for diagnostics.
 
     Returns (locations, malformed).
-    Malformed = True if output has no recognizable locations and isn't 'none'.
     """
-    text = text.strip()
-    if text.lower() == "none":
-        return [], False
+    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    if not lines:
+        return [], True
 
-    locations = []
-    found_any = False
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        # Match: solution.py:N or solution.py:N-M or bare N or N-M
-        m = re.match(r"(?:solution\.py:)?(\d+(?:-\d+)?)\s*$", line)
-        if m:
-            found_any = True
-            span = _parse_span(m.group(1))
+    none_lines = [l for l in lines if l.lower() == "none"]
+    if none_lines:
+        if len(lines) == 1:
+            return [], False
+        # mixed none + other content -> malformed; still parse what we can
+        locations = []
+        for line in lines:
+            if line.lower() == "none":
+                continue
+            span = _parse_location_token(line)
             if span:
                 locations.append(span)
+        return locations, True
 
-    malformed = not found_any and bool(text)
+    locations: list[dict] = []
+    malformed = False
+    for line in lines:
+        span = _parse_location_token(line)
+        if span is None:
+            malformed = True
+        else:
+            locations.append(span)
     return locations, malformed
 
 
 def _parse_explanatory_output(text: str) -> tuple[list[dict], bool]:
-    """Parse explanatory prompt output.
+    """Parse explanatory output under a strict grammar.
 
-    Expected format:
-        LOCATION: solution.py:<line>
-        RATIONALE: <one sentence>
+    Valid outputs are EITHER the single token 'none' OR a sequence of
+    blocks, each exactly:
+
+        LOCATION: solution.py:<N or N-M>
+        RATIONALE: <non-empty single sentence>
+
+    Violations (extra lines, LOCATION without RATIONALE, RATIONALE without
+    LOCATION, invalid location, none mixed with blocks) mark the output
+    malformed. Valid parsed locations are still returned for diagnostics.
 
     Returns (locations, malformed).
     """
-    text = text.strip()
-    if text.lower() == "none":
-        return [], False
+    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    if not lines:
+        return [], True
 
-    locations = []
-    found_any = False
-    for line in text.splitlines():
-        line = line.strip()
-        if line.upper().startswith("LOCATION:"):
-            rest = line[len("LOCATION:"):].strip()
-            found_any = True
-            # Extract the span part
-            m = re.match(r"(?:solution\.py:)?(\d+(?:-\d+)?)\s*$", rest)
-            if m:
-                span = _parse_span(m.group(1))
+    none_lines = [l for l in lines if l.lower() == "none"]
+    if none_lines:
+        if len(lines) == 1:
+            return [], False
+        malformed = True
+        locations = []
+        for line in lines:
+            if line.upper().startswith("LOCATION:"):
+                span = _parse_location_token(line[len("LOCATION:"):].strip())
                 if span:
                     locations.append(span)
+        return locations, malformed
 
-    malformed = not found_any and bool(text)
+    locations: list[dict] = []
+    malformed = False
+    expecting = "location"  # alternates location -> rationale
+    for line in lines:
+        upper = line.upper()
+        if upper.startswith("LOCATION:"):
+            if expecting != "location":
+                malformed = True  # previous LOCATION missing its RATIONALE
+            span = _parse_location_token(line[len("LOCATION:"):].strip())
+            if span is None:
+                malformed = True
+            else:
+                locations.append(span)
+            expecting = "rationale"
+        elif upper.startswith("RATIONALE:"):
+            if expecting != "rationale":
+                malformed = True  # RATIONALE without preceding LOCATION
+            rationale_text = line[len("RATIONALE:"):].strip()
+            if not rationale_text:
+                malformed = True
+            expecting = "location"
+        else:
+            malformed = True  # extra/unparseable line
+    if expecting == "rationale":
+        malformed = True  # trailing LOCATION without RATIONALE
+
     return locations, malformed
 
 
 # ── Scoring ───────────────────────────────────────────────────────────────────
 
+def _norm_file(path: str) -> str:
+    """Normalize a file path for comparison (finding 14)."""
+    normed = os.path.normpath(path or "")
+    if normed.startswith("./"):
+        normed = normed[2:]
+    return normed
+
+
 def _spans_overlap(span_a: dict, span_b: dict, tolerance: int = 3) -> bool:
-    """Return True if span_a overlaps span_b within ±tolerance lines."""
+    """True iff spans reference the same (normalized) file and the line
+    ranges overlap within ±tolerance lines."""
+    if _norm_file(span_a.get("file", "")) != _norm_file(span_b.get("file", "")):
+        return False
     a_start, a_end = span_a["start"], span_a["end"]
     b_start, b_end = span_b["start"], span_b["end"]
-    # Expand b by tolerance
-    b_start_exp = b_start - tolerance
-    b_end_exp = b_end + tolerance
-    # Overlap check
-    return a_start <= b_end_exp and a_end >= b_start_exp
+    return a_start <= b_end + tolerance and a_end >= b_start - tolerance
 
 
 def _score_locations(
@@ -148,10 +236,8 @@ def _score_locations(
     answer_spans: list[dict],
     tolerance: int = 3,
 ) -> bool:
-    """Return True (hit) iff at least one claimed location overlaps any answer span.
-
-    Per spec: "overlap or within ±3 lines".
-    """
+    """Return True (hit) iff at least one claimed location overlaps any
+    answer span within ±tolerance lines."""
     for loc in claimed_locations:
         for ans in answer_spans:
             if _spans_overlap(loc, ans, tolerance):
@@ -159,111 +245,42 @@ def _score_locations(
     return False
 
 
-# ── Content retrieval ─────────────────────────────────────────────────────────
+# ── Content retrieval (exact run_id + buggy_sha, finding 5) ──────────────────
 
 def _get_buggy_code(screen_rec: dict, runs_dir: Path | None) -> str | None:
-    """Retrieve buggy solution.py from run dir."""
+    """Retrieve buggy solution.py via the exact run_id + buggy_sha carried
+    in the screen record."""
     if runs_dir is None:
         return None
-    run_id = screen_rec.get("run_id") or screen_rec.get("bug_id", "").split("__probe")[0]
-    # Try to find the run_id from a harvest file? For now look it up by bug_id
-    # The bug_id is constructed as task_id__model_short or task_id__model_short__probe
-    # We need to find the run_dir
-    bug_id = screen_rec.get("bug_id", "")
-    # Try direct lookup
-    if not runs_dir.exists():
+    run_id = screen_rec.get("run_id")
+    buggy_sha = screen_rec.get("buggy_sha")
+    if not run_id or not buggy_sha:
         return None
-    # scan run dirs for matching bug_id prefix
-    for run_dir in sorted(runs_dir.iterdir()):
-        if not run_dir.is_dir():
-            continue
-        # The run_id in meta.jsonl should match
-        meta_path = run_dir / "meta.jsonl"
-        if not meta_path.exists():
-            continue
-        # Check if this run produced this bug
-        # Use the harvest logic: task_id and impl_model from run dir name
-        if _run_matches_bug(run_dir.name, bug_id):
-            buggy_sha = _get_buggy_sha_for_bug(run_dir, bug_id)
-            if buggy_sha:
-                import subprocess
-                result = subprocess.run(
-                    ["git", "show", f"{buggy_sha}:solution.py"],
-                    cwd=str(run_dir),
-                    capture_output=True,
-                )
-                if result.returncode == 0:
-                    return result.stdout.decode(errors="replace")
+    run_dir = runs_dir / run_id
+    if not run_dir.exists():
+        return None
+    result = subprocess.run(
+        ["git", "show", f"{buggy_sha}:solution.py"],
+        cwd=str(run_dir),
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode(errors="replace")
+
+
+def _get_answer_spans(screen_rec: dict) -> list[dict] | None:
+    """Answer key = curated acceptable_spans ONLY (finding 12).
+
+    acceptable_spans is captured at stage 2 either as the screener's
+    reconciled spans or as explicitly confirmed fix spans. Raw
+    screener_spans are never used (a matched_oracle == 'no' record has no
+    curated key and is ineligible).
+    """
+    spans = screen_rec.get("acceptable_spans")
+    if isinstance(spans, list) and spans:
+        return spans
     return None
-
-
-def _run_matches_bug(run_name: str, bug_id: str) -> bool:
-    """Check if run_name could have produced bug_id."""
-    # bug_id is "task__model" or "task__model__probe"
-    bug_base = bug_id.replace("__probe", "")
-    parts = run_name.split("__")
-    if len(parts) >= 2:
-        candidate = parts[0] + "__" + parts[1]
-        return candidate == bug_base
-    return False
-
-
-def _get_buggy_sha_for_bug(run_dir: Path, bug_id: str) -> str | None:
-    """Get buggy_sha by reading meta.jsonl and finding last failing iteration."""
-    meta_path = run_dir / "meta.jsonl"
-    if not meta_path.exists():
-        return None
-    lines = meta_path.read_text().splitlines()
-    iters = []
-    outcome = "unknown"
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        rec = json.loads(line)
-        if "outcome" in rec and len(rec) == 1:
-            outcome = rec["outcome"]
-        else:
-            iters.append(rec)
-    if outcome != "success":
-        return None
-    sol_iters = [r for r in iters if "sha" in r]
-    first_passing = None
-    for r in sol_iters:
-        if r.get("failed_count", 1) == 0 and not r.get("timed_out"):
-            first_passing = r
-            break
-    if first_passing is None:
-        return None
-    first_pass_idx = sol_iters.index(first_passing)
-    pre_pass = sol_iters[:first_pass_idx]
-    failing = [r for r in pre_pass if r.get("failed_count", 0) > 0]
-    if not failing:
-        return None
-    if "probe" in bug_id:
-        # probe: earliest with different failing set than primary
-        primary_failing = frozenset(failing[-1].get("failed", []))
-        for r in failing[:-1]:
-            if frozenset(r.get("failed", [])) != primary_failing:
-                return r["sha"]
-        return None
-    else:
-        return failing[-1]["sha"]
-
-
-def _get_answer_spans(screen_rec: dict) -> list[dict]:
-    """Get curated answer-key spans from screen record."""
-    # Prefer acceptable_spans if available and matched_oracle != no
-    acceptable = screen_rec.get("acceptable_spans")
-    if acceptable and isinstance(acceptable, list):
-        return acceptable
-    screener = screen_rec.get("screener_spans")
-    if screener and isinstance(screener, list):
-        return screener
-    fix_spans = screen_rec.get("fix_spans")
-    if fix_spans and isinstance(fix_spans, list):
-        return fix_spans
-    return []
 
 
 def _get_task_md(screen_rec: dict, tasks_dir: Path | None) -> str | None:
@@ -312,14 +329,21 @@ def main(argv=None, transport=None):
         sys.exit(2)
 
     screen_records = _read_jsonl_simple(screen_path)
-    # Filter: only primaries with matched_oracle != no OR nl_visible = y
-    # Also skip partial records (stage:1 only)
-    eligible = [
-        r for r in screen_records
-        if not r.get("_stage")  # skip partial stage-1 records
-        and not r.get("probe", False)
-        and (r.get("matched_oracle") != "no" or r.get("nl_visible") == "y")
-    ]
+
+    # Eligibility (findings 5, 12): complete records only; probes excluded;
+    # must have a curated answer-key span set; matched_oracle != 'no' or
+    # nl_visible per spec (matched 'no' already lacks curated spans).
+    eligible = []
+    for r in screen_records:
+        if r.get("_stage"):
+            continue  # partial stage-1 record
+        if r.get("probe", False):
+            continue  # probes are pilot measurement only, never smoke targets
+        if r.get("matched_oracle") == "no" and r.get("nl_visible") != "y":
+            continue
+        if _get_answer_spans(r) is None:
+            continue  # no curated span set -> ineligible
+        eligible.append(r)
 
     if not eligible:
         print("No eligible bugs to review.", file=sys.stderr)
@@ -335,7 +359,9 @@ def main(argv=None, transport=None):
 
     try:
         stats = {
-            "total": 0, "hits_point": 0, "hits_expl": 0,
+            "n_point": 0, "n_expl": 0,
+            "hits_point": 0, "hits_expl": 0,
+            "hits_exact_point": 0, "hits_exact_expl": 0,
             "malformed_point": 0, "malformed_expl": 0,
         }
 
@@ -355,18 +381,8 @@ def main(argv=None, transport=None):
                 for variant in ("point_only", "explanatory"):
                     print(f"  {bug_id} / {model} / {variant}...", file=sys.stderr)
 
-                    if variant == "point_only":
-                        prompt_text = (
-                            point_template
-                            .replace("{task_md}", task_md)
-                            .replace("{solution_code}", buggy_code)
-                        )
-                    else:
-                        prompt_text = (
-                            expl_template
-                            .replace("{task_md}", task_md)
-                            .replace("{solution_code}", buggy_code)
-                        )
+                    template = point_template if variant == "point_only" else expl_template
+                    prompt_text = _render_prompt(template, task_md, buggy_code)
 
                     try:
                         raw_output = _call(
@@ -384,22 +400,25 @@ def main(argv=None, transport=None):
                         )
                         sys.exit(1)
 
-                    # Parse output
                     if variant == "point_only":
                         locations, malformed = _parse_point_only_output(raw_output)
                     else:
                         locations, malformed = _parse_explanatory_output(raw_output)
 
-                    # Score
+                    # Malformed output gets NO hit credit (finding 13);
+                    # parsed valid locations remain recorded for diagnostics.
                     hit = False
+                    hit_exact = False
                     if not malformed and locations and answer_spans:
                         hit = _score_locations(locations, answer_spans, args.tolerance)
+                        hit_exact = _score_locations(locations, answer_spans, 0)
 
                     record = {
                         "bug_id": bug_id,
                         "model": model,
                         "variant": variant,
-                        "hit": hit,
+                        "hit": hit,                # ±tolerance (pre-registered primary)
+                        "hit_exact": hit_exact,    # exact overlap
                         "claimed_locations": locations,
                         "malformed": malformed,
                         "raw_output": raw_output,
@@ -409,38 +428,27 @@ def main(argv=None, transport=None):
                     out_file.write(json.dumps(record) + "\n")
                     out_file.flush()
 
-                    stats["total"] += 1
-                    if hit and variant == "point_only":
-                        stats["hits_point"] += 1
-                    if hit and variant == "explanatory":
-                        stats["hits_expl"] += 1
-                    if malformed and variant == "point_only":
-                        stats["malformed_point"] += 1
-                    if malformed and variant == "explanatory":
-                        stats["malformed_expl"] += 1
+                    key = "point" if variant == "point_only" else "expl"
+                    stats[f"n_{key}"] += 1
+                    if hit:
+                        stats[f"hits_{key}"] += 1
+                    if hit_exact:
+                        stats[f"hits_exact_{key}"] += 1
+                    if malformed:
+                        stats[f"malformed_{key}"] += 1
 
-        # Summary
+        # Summary: exact-overlap and ±tolerance reported as separate columns
         print(f"\nSmoke review complete: {len(eligible)} bugs × {len(models)} models × 2 variants",
               file=sys.stderr)
-        print(f"  Total records: {stats['total']}", file=sys.stderr)
-        if stats["total"] > 0:
-            n_point = stats["total"] // 2
-            n_expl = stats["total"] // 2
-            if n_point > 0:
+        for key, label in (("point", "Point-only"), ("expl", "Explanatory")):
+            n = stats[f"n_{key}"]
+            if n > 0:
                 print(
-                    f"  Point-only recall: {stats['hits_point']}/{n_point} = "
-                    f"{stats['hits_point']/n_point:.0%}",
-                    file=sys.stderr,
-                )
-            if n_expl > 0:
-                print(
-                    f"  Explanatory recall: {stats['hits_expl']}/{n_expl} = "
-                    f"{stats['hits_expl']/n_expl:.0%}",
-                    file=sys.stderr,
-                )
-            if stats["malformed_point"] + stats["malformed_expl"] > 0:
-                print(
-                    f"  Malformed: point={stats['malformed_point']}, expl={stats['malformed_expl']}",
+                    f"  {label}: recall(±{args.tolerance})="
+                    f"{stats[f'hits_{key}']}/{n} = {stats[f'hits_{key}']/n:.0%}  "
+                    f"recall(exact)={stats[f'hits_exact_{key}']}/{n} = "
+                    f"{stats[f'hits_exact_{key}']/n:.0%}  "
+                    f"malformed={stats[f'malformed_{key}']}",
                     file=sys.stderr,
                 )
 

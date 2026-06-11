@@ -1,61 +1,91 @@
 """Sandbox helper for running pytest suites safely.
 
-All suite executions (coherence gate and implement loop) go through
-run_suite() here. Guarantees:
+All suite executions (coherence gate, implement loop, harvest
+re-verification) go through run_suite() here. Guarantees:
 
   - Fresh temp working directory per invocation.
-  - Subprocess environment stripped to allowlist: PATH and HOME only
-    (HOME is set to the temp dir). OPENROUTER_API_KEY is never present.
-  - Per-suite timeout (default 60 s).
-  - Best-effort network denial via `unshare -n` when available; falls
-    back to plain subprocess with a note in the result if unavailable.
+  - Subprocess environment stripped to allowlist: PATH, PYTHONPATH and HOME
+    only (HOME is set to the temp dir). OPENROUTER_API_KEY is never present.
+  - Namespace isolation via `unshare -U -p -n --mount-proc --fork`
+    (user + PID + network namespaces with a private /proc). This blocks
+    the /proc/*/environ exfiltration channel: suite code cannot see the
+    harness process at all, so it cannot read its exec-time environment.
+    Note that scrubbing os.environ in the harness does NOT mitigate that
+    channel — /proc/<pid>/environ reflects the exec-time environment —
+    namespaces are the actual fix.
+  - FAIL CLOSED: if namespace isolation is unavailable, run_suite refuses
+    to run unless the caller explicitly passes allow_unisolated=True
+    (surfaced as --allow-unisolated on every CLI). The isolation state is
+    recorded in SuiteResult.isolated so pilot artifacts can carry it.
+  - Per-suite timeout (default 60 s); pytest runs in its own session /
+    process group and the whole group is killed on timeout.
+  - Test-tree immutability: test files are chmod'ed read-only before each
+    run AND hashed before/after; any change is reported via
+    SuiteResult.tampered (the caller must treat the iteration as failed
+    and record a test-tamper event).
+  - Structured results parsed from pytest's --junit-xml output via stdlib
+    xml.etree (passed/failed/errored/skipped node IDs and collection
+    errors), not stdout scraping.
 
 The sandbox does NOT provide container-grade isolation. Container-grade
 isolation is a named prerequisite for the production factory (per spec).
 """
 
+import hashlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Check once at import time whether unshare is usable.
-def _check_unshare() -> bool:
-    """Return True if `unshare -n true` succeeds."""
+ISOLATION_CMD = ["unshare", "-U", "-p", "-n", "--mount-proc", "--fork"]
+
+
+class IsolationError(RuntimeError):
+    """Raised when namespace isolation is unavailable and not explicitly waived."""
+
+
+def _check_isolation() -> bool:
+    """Return True if `unshare -U -p -n --mount-proc --fork true` succeeds."""
     try:
         result = subprocess.run(
-            ["unshare", "-n", "true"],
+            ISOLATION_CMD + ["true"],
             capture_output=True,
-            timeout=5,
+            timeout=10,
         )
         return result.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired, PermissionError):
+    except (FileNotFoundError, subprocess.TimeoutExpired, PermissionError, OSError):
         return False
 
 
-UNSHARE_AVAILABLE: bool = _check_unshare()
+ISOLATION_AVAILABLE: bool = _check_isolation()
 
 
 @dataclass
 class SuiteResult:
     """Result of a sandboxed suite run."""
-    returncode: int               # pytest exit code (0 = all pass, non-0 = fail/error)
+    returncode: int               # pytest exit code (0 = all pass)
     passed: list[str]             # test node IDs that passed
     failed: list[str]             # test node IDs that failed
     stdout: str
     stderr: str
+    errored: list[str] = field(default_factory=list)    # node IDs with (fixture/runtime) errors
+    skipped: list[str] = field(default_factory=list)    # node IDs skipped
+    collection_errors: list[str] = field(default_factory=list)  # collection/import error labels
     timed_out: bool = False
-    network_denied: bool = False  # True iff unshare -n was used
+    isolated: bool = False        # True iff run under unshare -U -p -n --mount-proc
+    tampered: bool = False        # True iff test files changed during the run
     error: str | None = None      # non-None if setup or subprocess error
 
 
 def _build_env() -> dict[str, str]:
     """Build stripped environment for subprocess.
 
-    Keeps PATH, and PYTHONPATH (so the installed pytest is findable even when
+    Keeps PATH and PYTHONPATH (so the installed pytest is findable even when
     HOME is redirected to the temp dir). Explicitly drops OPENROUTER_API_KEY
     and all other inherited secrets. HOME is overridden per-call.
     """
@@ -66,24 +96,165 @@ def _build_env() -> dict[str, str]:
         stripped["PATH"] = "/usr/local/bin:/usr/bin:/bin"
     # HOME will be overridden per-call; set a safe default
     stripped["HOME"] = "/tmp"
-    # Keep PYTHONPATH so that user-installed packages (e.g. pytest installed
-    # in ~/.local/lib/python3.x/site-packages) remain importable when HOME is
-    # redirected. Alternatively, include Python's sys.path entries that contain
-    # installed packages.
     if "PYTHONPATH" in os.environ:
         stripped["PYTHONPATH"] = os.environ["PYTHONPATH"]
     # Include Python's user site-packages path explicitly so pytest is found
-    # even after HOME redirection.  We derive the real user site dir from the
-    # running interpreter rather than the redirected HOME.
+    # even after HOME redirection.
     import site as _site
-    user_site = _site.getusersitepackages()  # uses real HOME at import time
+    try:
+        user_site = _site.getusersitepackages()  # uses real HOME at import time
+    except Exception:  # noqa: BLE001
+        user_site = None
     if user_site:
         existing = stripped.get("PYTHONPATH", "")
         stripped["PYTHONPATH"] = f"{user_site}:{existing}" if existing else user_site
     # Explicitly absent: OPENROUTER_API_KEY and all other inherited vars.
-    # Assertion helper: the caller may assert "OPENROUTER_API_KEY" not in env.
     return stripped
 
+
+# ── Test-tree immutability helpers ───────────────────────────────────────────
+
+def _hash_tree(root: Path) -> dict[str, str]:
+    """Return {relpath: sha256hex} for every file under root (skip caches)."""
+    hashes: dict[str, str] = {}
+    if root.is_file():
+        hashes[root.name] = hashlib.sha256(root.read_bytes()).hexdigest()
+        return hashes
+    if not root.exists():
+        return hashes
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = str(p.relative_to(root))
+        if "__pycache__" in rel or rel.endswith(".pyc"):
+            continue
+        hashes[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return hashes
+
+
+def _chmod_readonly(root: Path):
+    """Make every file under root read-only and every dir non-writable."""
+    if root.is_file():
+        os.chmod(root, 0o444)
+        return
+    if not root.exists():
+        return
+    for p in root.rglob("*"):
+        try:
+            if p.is_dir():
+                os.chmod(p, 0o555)
+            else:
+                os.chmod(p, 0o444)
+        except OSError:
+            pass
+    try:
+        os.chmod(root, 0o555)
+    except OSError:
+        pass
+
+
+def _chmod_writable(root: Path):
+    """Restore write permission so the tree can be inspected and removed."""
+    if not root.exists():
+        return
+    try:
+        os.chmod(root, 0o755)
+    except OSError:
+        pass
+    if root.is_file():
+        return
+    for p in root.rglob("*"):
+        try:
+            if p.is_dir():
+                os.chmod(p, 0o755)
+            else:
+                os.chmod(p, 0o644)
+        except OSError:
+            pass
+
+
+def _force_rmtree(path: Path):
+    """rmtree that first restores write permissions."""
+    _chmod_writable(path)
+    shutil.rmtree(path, ignore_errors=True)
+
+
+# ── JUnit XML parsing ─────────────────────────────────────────────────────────
+
+def _node_id(classname: str, name: str, suite_file: str) -> str:
+    """Reconstruct a pytest node ID from junit classname/name attributes.
+
+    For suite_file 'tests/test_task.py' the module classname is
+    'tests.test_task'; a class-based test has classname
+    'tests.test_task.TestFoo'.
+    """
+    module_dotted = suite_file[:-3].replace("/", ".") if suite_file.endswith(".py") else suite_file
+    if classname == module_dotted:
+        return f"{suite_file}::{name}"
+    if classname.startswith(module_dotted + "."):
+        cls_part = classname[len(module_dotted) + 1:].replace(".", "::")
+        return f"{suite_file}::{cls_part}::{name}"
+    # Fallback: keep raw attributes legible
+    return f"{classname}::{name}" if classname else name
+
+
+def _parse_junit(junit_path: Path, suite_file: str) -> tuple[
+    list[str], list[str], list[str], list[str], list[str]
+]:
+    """Parse a pytest junit-xml report.
+
+    Returns (passed, failed, errored, skipped, collection_errors) node ID
+    lists. Collection errors are testcases carrying an
+    <error message="collection failure"> child (pytest emits these with an
+    empty classname).
+
+    Defensive parsing: the junit file lives in the sandbox workdir, so a
+    malicious suite could overwrite it with adversarial XML. Stdlib-only
+    constraint forbids defusedxml; instead reject any DOCTYPE/ENTITY
+    declaration outright (pytest never emits them), which neutralizes XXE
+    and entity-expansion attacks before ET sees the bytes.
+    """
+    passed: list[str] = []
+    failed: list[str] = []
+    errored: list[str] = []
+    skipped: list[str] = []
+    collection_errors: list[str] = []
+
+    raw = junit_path.read_bytes()
+    lowered = raw.lower()
+    if b"<!doctype" in lowered or b"<!entity" in lowered:
+        raise ET.ParseError(
+            "junit XML contains DOCTYPE/ENTITY declarations (pytest never "
+            "emits these); refusing to parse possibly-adversarial XML"
+        )
+
+    root = ET.fromstring(raw)
+    for testcase in root.iter("testcase"):
+        classname = testcase.get("classname", "") or ""
+        name = testcase.get("name", "") or ""
+        node = _node_id(classname, name, suite_file)
+
+        failure_el = testcase.find("failure")
+        error_el = testcase.find("error")
+        skipped_el = testcase.find("skipped")
+
+        if error_el is not None:
+            message = (error_el.get("message") or "").lower()
+            if "collection" in message or not classname:
+                collection_errors.append(node)
+            else:
+                errored.append(node)
+        elif failure_el is not None:
+            failed.append(node)
+        elif skipped_el is not None:
+            skipped.append(node)
+        else:
+            passed.append(node)
+
+    return passed, failed, errored, skipped, collection_errors
+
+
+# ── Suite execution ───────────────────────────────────────────────────────────
 
 def run_suite(
     *,
@@ -91,6 +262,7 @@ def run_suite(
     suite_file: str = "tests/test_task.py",
     timeout: int = 60,
     extra_files: dict[str, str] | None = None,
+    allow_unisolated: bool = False,
 ) -> SuiteResult:
     """Run pytest on suite_file in a sandboxed temp directory.
 
@@ -105,9 +277,19 @@ def run_suite(
         Per-suite wall-clock timeout in seconds.
     extra_files : dict[str, str] | None
         Additional {relative_path: content_str} to write into the temp
-        dir before running (e.g., solution.py for the implement loop, or
-        a stub for the gate).
+        dir before running (e.g., solution.py).
+    allow_unisolated : bool
+        If False (default) and namespace isolation is unavailable, raise
+        IsolationError (fail closed). If True, run without isolation and
+        record isolated=False in the result.
     """
+    if not ISOLATION_AVAILABLE and not allow_unisolated:
+        raise IsolationError(
+            "namespace isolation (unshare -U -p -n --mount-proc --fork) is "
+            "unavailable; refusing to run suites. Pass --allow-unisolated to "
+            "explicitly accept unisolated execution."
+        )
+
     work_dir = Path(tempfile.mkdtemp(prefix="factory_sandbox_"))
     try:
         return _run_in(
@@ -116,9 +298,10 @@ def run_suite(
             suite_file=suite_file,
             timeout=timeout,
             extra_files=extra_files or {},
+            isolated=ISOLATION_AVAILABLE,
         )
     finally:
-        shutil.rmtree(work_dir, ignore_errors=True)
+        _force_rmtree(work_dir)
 
 
 def _run_in(
@@ -128,8 +311,9 @@ def _run_in(
     suite_file: str,
     timeout: int,
     extra_files: dict[str, str],
+    isolated: bool,
 ) -> SuiteResult:
-    # Copy task_dir contents into work_dir (flat copy: preserve structure)
+    # Copy task_dir contents into work_dir (preserve structure)
     if task_dir.exists():
         shutil.copytree(str(task_dir), str(work_dir), dirs_exist_ok=True)
 
@@ -143,12 +327,19 @@ def _run_in(
     if not suite_path.exists():
         return SuiteResult(
             returncode=2,
-            passed=[],
-            failed=[],
+            passed=[], failed=[],
             stdout="",
             stderr=f"Suite file not found: {suite_file}",
+            isolated=isolated,
             error=f"Suite file not found: {suite_file}",
         )
+
+    # Immutability: hash and chmod the test tree read-only before the run.
+    test_root = (work_dir / suite_file).parent
+    if test_root == work_dir:
+        test_root = work_dir / suite_file  # suite at workdir root: protect the file
+    pre_hashes = _hash_tree(test_root)
+    _chmod_readonly(test_root)
 
     env = _build_env()
     env["HOME"] = str(work_dir)
@@ -157,110 +348,105 @@ def _run_in(
         "BUG: OPENROUTER_API_KEY leaked into sandbox environment"
     )
 
-    # Build pytest command with JSON report for structured pass/fail extraction
-    # Use --tb=short and -q for compact output; --no-header for cleaner capture.
+    junit_name = "_junit.xml"
     cmd_pytest = [
         sys.executable, "-m", "pytest",
         str(suite_file),
         "--tb=short", "-q", "--no-header",
         "--color=no",
+        f"--junit-xml={junit_name}",
+        "-p", "no:cacheprovider",
     ]
 
-    if UNSHARE_AVAILABLE:
-        cmd = ["unshare", "-n"] + cmd_pytest
-        network_denied = True
+    if isolated:
+        cmd = ISOLATION_CMD + cmd_pytest
     else:
         cmd = cmd_pytest
-        network_denied = False
 
+    timed_out = False
     try:
-        result = subprocess.run(
+        # Own session/process group so the whole group can be killed on timeout.
+        proc = subprocess.Popen(
             cmd,
             cwd=str(work_dir),
             env=env,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return SuiteResult(
-            returncode=1,
-            passed=[],
-            failed=[],
-            stdout="",
-            stderr="Suite timed out",
-            timed_out=True,
-            network_denied=network_denied,
-        )
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+            returncode = proc.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            stdout, stderr = proc.communicate()
+            returncode = proc.returncode if proc.returncode is not None else 1
     except Exception as exc:  # noqa: BLE001
+        _chmod_writable(test_root)
         return SuiteResult(
             returncode=2,
-            passed=[],
-            failed=[],
-            stdout="",
-            stderr=str(exc),
+            passed=[], failed=[],
+            stdout="", stderr=str(exc),
+            isolated=isolated,
             error=str(exc),
         )
 
-    passed, failed = _parse_pytest_output(result.stdout + result.stderr)
+    # Tamper check: re-hash before anything else (read-only perms do not
+    # block a same-UID test from chmod-ing the file back and writing).
+    post_hashes = _hash_tree(test_root)
+    tampered = post_hashes != pre_hashes
+    _chmod_writable(test_root)
+
+    if timed_out:
+        return SuiteResult(
+            returncode=1,
+            passed=[], failed=[],
+            stdout=stdout or "", stderr=(stderr or "") + "\nSuite timed out",
+            timed_out=True,
+            isolated=isolated,
+            tampered=tampered,
+        )
+
+    # Parse structured results from junit XML
+    junit_path = work_dir / junit_name
+    passed: list[str] = []
+    failed: list[str] = []
+    errored: list[str] = []
+    skipped: list[str] = []
+    collection_errors: list[str] = []
+    parse_error = None
+    if junit_path.exists():
+        try:
+            passed, failed, errored, skipped, collection_errors = _parse_junit(
+                junit_path, suite_file
+            )
+        except ET.ParseError as exc:
+            parse_error = f"junit XML parse error: {exc}"
+    else:
+        parse_error = "junit XML report missing (pytest crashed or usage error)"
+
     return SuiteResult(
-        returncode=result.returncode,
+        returncode=returncode,
         passed=passed,
         failed=failed,
-        stdout=result.stdout,
-        stderr=result.stderr,
-        network_denied=network_denied,
+        errored=errored,
+        skipped=skipped,
+        collection_errors=collection_errors,
+        stdout=stdout or "",
+        stderr=stderr or "",
+        timed_out=False,
+        isolated=isolated,
+        tampered=tampered,
+        error=parse_error,
     )
-
-
-def _parse_pytest_output(output: str) -> tuple[list[str], list[str]]:
-    """Parse pytest -q output for PASSED and FAILED test IDs.
-
-    pytest -q emits lines like:
-      tests/test_task.py::test_foo PASSED
-      tests/test_task.py::test_bar FAILED
-
-    Returns (passed_ids, failed_ids).
-    """
-    passed = []
-    failed = []
-    for line in output.splitlines():
-        line = line.strip()
-        if " PASSED" in line:
-            node = line.split(" PASSED")[0].strip()
-            if "::" in node:
-                passed.append(node)
-        elif " FAILED" in line:
-            node = line.split(" FAILED")[0].strip()
-            if "::" in node:
-                failed.append(node)
-        elif line.startswith("FAILED "):
-            # short summary: "FAILED tests/test_task.py::test_bar - ..."
-            rest = line[len("FAILED "):]
-            node = rest.split(" - ")[0].strip()
-            if "::" in node and node not in failed:
-                failed.append(node)
-        elif line.startswith("PASSED "):
-            rest = line[len("PASSED "):]
-            node = rest.split(" - ")[0].strip()
-            if "::" in node and node not in passed:
-                passed.append(node)
-
-    # Deduplicate preserving order
-    seen = set()
-    deduped_passed = []
-    for n in passed:
-        if n not in seen:
-            seen.add(n)
-            deduped_passed.append(n)
-    seen2 = set()
-    deduped_failed = []
-    for n in failed:
-        if n not in seen2:
-            seen2.add(n)
-            deduped_failed.append(n)
-
-    return deduped_passed, deduped_failed
 
 
 def get_env_for_test() -> dict[str, str]:
