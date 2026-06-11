@@ -485,6 +485,45 @@ def test_ac05b_first_export_repo_date_order(fixture_dir, work_dir):
     assert corpus[1]["candidate_id"] == c5_id
 
 
+def _run_mine_rc(repo_path, cache_dir, out_path):
+    """Run mine.py main() with an explicit cache dir; return exit code."""
+    import corpus.mine as mine_mod
+    argv = ["--repos", _write_repos_file(Path(out_path).parent, repo_path),
+            "--out", str(out_path), "--cache", str(cache_dir),
+            "--since", "2026-01-01"]
+    try:
+        mine_mod.main(argv)
+    except SystemExit as e:
+        return e.code or 0
+    return 0
+
+
+def _write_repos_file(dirpath, repo_path):
+    f = Path(dirpath) / "repos_rel.txt"
+    f.write_text(f"file://{repo_path}\n")
+    return str(f)
+
+
+def test_finding_relative_cache_dir(fixture_dir, work_dir, monkeypatch):
+    """Regression: mine.py with a RELATIVE --cache path (e.g. cache/repos)
+    must clone correctly. The clone target is handed to git with
+    cwd=cache_dir, so an unresolved relative path doubles onto itself; and
+    the cache dir must be created if absent (spec: "created if absent")."""
+    repo_path, shas = fixture_dir
+    monkeypatch.chdir(work_dir)
+    candidates_path = work_dir / "candidates.jsonl"
+
+    rc = _run_mine_rc(str(repo_path), "cache/repos", candidates_path)
+
+    assert rc == 0
+    cands = _read_jsonl(candidates_path)
+    assert len(cands) >= 2
+    # exactly one clone dir, directly under cache/repos (no nesting)
+    entries = [p for p in (work_dir / "cache" / "repos").iterdir() if p.is_dir()]
+    assert len(entries) == 1
+    assert not (work_dir / "cache" / "repos" / "cache").exists()
+
+
 # ── AC 06: exported records carry SHA-256 checksums matching git show content ─
 
 def test_ac06_export_checksums(fixture_dir, work_dir):

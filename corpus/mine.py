@@ -79,6 +79,11 @@ def _get_or_update_clone(repo_url: str, cache_dir: Path) -> Path:
     """Clone repo if not present, else fetch. Return clone path."""
     # Derive a safe directory name from the URL
     safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", repo_url.split("://")[-1])
+    # Resolve to an absolute path: the clone target is passed as a string to
+    # git running with cwd=cache_dir, so a relative cache dir (e.g.
+    # "cache/repos") would otherwise resolve relative to itself and double.
+    cache_dir = cache_dir.resolve()
+    cache_dir.mkdir(parents=True, exist_ok=True)
     clone_path = cache_dir / safe_name
     if clone_path.exists():
         _git(["fetch", "--all", "--quiet"], cwd=clone_path)
