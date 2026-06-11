@@ -243,3 +243,7 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
   time and pre-define the exclusion rule for possibly-known commits in
   the sensitivity analysis.
 - Factory arm go/no-go — pending the feature_002 pilot.
+- Write a repeatable, overtly Bayesian formulation of the power analysis
+  (equivalent results, better fit to Scott's thinking) for reuse on
+  future experiments. Not blocking; verified frequentist version stands
+  (Scott worked through it 2026-06-11).
