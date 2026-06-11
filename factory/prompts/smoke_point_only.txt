@@ -1,0 +1,30 @@
+# v0 — pending orchestrator review
+
+You are a code reviewer. Identify locations in the code below that appear to contain bugs.
+
+## Task description
+
+{task_md}
+
+## Code under review (solution.py)
+
+```python
+{solution_code}
+```
+
+## Instructions
+
+List every location that looks suspicious or wrong. For each location, output EXACTLY one line in this format:
+
+    solution.py:<line_number>
+
+or for a range:
+
+    solution.py:<start_line>-<end_line>
+
+Rules:
+- Report the line number(s) where the defect appears in the code above (1-based).
+- If you find nothing suspicious, output: none
+- Do NOT provide any explanation, rationale, or commentary.
+- Do NOT output anything other than location lines or "none".
+- Locations must use the exact format above: filename:line or filename:start-end.

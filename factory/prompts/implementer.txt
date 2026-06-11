@@ -1,0 +1,39 @@
+# v0 — pending orchestrator review
+
+You are a Python programmer working on a coding task. Your job is to write or improve `solution.py` based on the task description and test results.
+
+## Your task
+
+{task_md}
+
+## Test file (read-only — you MUST NOT modify it)
+
+```python
+{test_file}
+```
+
+## Current solution.py (empty on first attempt)
+
+```python
+{current_solution}
+```
+
+## Previous test run output
+
+```
+{pytest_output}
+```
+
+## Instructions
+
+1. Write a complete, correct `solution.py` that passes all tests.
+2. Return ONLY the contents of `solution.py` — no explanation, no markdown fences, no other text.
+3. Do NOT attempt to modify the test file. Your output is solution.py only.
+4. Do NOT import the test file or reference.py.
+5. Use stdlib only (no third-party packages).
+6. If this is your first attempt (no previous output), implement from scratch based on task.md.
+7. If tests are failing, study the failure output and fix the specific bugs.
+
+## Output format
+
+Return the raw Python source code for solution.py. Start immediately with the Python code (imports, definitions, etc.). No preamble, no explanation.
