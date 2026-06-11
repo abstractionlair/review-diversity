@@ -20,6 +20,14 @@ Commit inventory (all committed 2026-03-xx unless noted):
   c11   -- "Fix with source and test"    2026-03-10  store.py + tests/test_store.py  PASS
   c_binary -- "Fix binary issue"        2026-03-11  data.bin  EXCLUDED (binary)
   c_rename -- "Fix pure rename"         2026-03-12  rename only  EXCLUDED
+  c12   -- "Fix wrong level default"     2026-03-13  calc.py -1/+1 where the
+           changed line content starts with "--"  PASS (hunk-parser check)
+  c13   -- "Fix crash by removing broken module"  2026-03-14  deletes tiny.py
+           EXCLUDED (source deletion)
+  c14   -- "Fix executable bit on module"  2026-03-15  chmod only, 0 lines
+           EXCLUDED (degenerate change)
+  c15   -- "Fix silent None on missing key"  committer 2025-12-31T22:00-05:00
+           == 2026-01-01T03:00Z  PASS (UTC window boundary)
   c_noparent -- handled by root commit structure
 """
 
@@ -63,10 +71,15 @@ def _git(args, cwd, env=None, check=True):
 
 
 def _commit(repo, subject, date_str, env_extra=None):
-    """Stage all changes and create a commit."""
+    """Stage all changes and create a commit.
+
+    date_str may be a bare date (noon UTC assumed) or a full ISO datetime
+    with offset (used verbatim, e.g. for timezone-boundary commits).
+    """
+    full = date_str if "T" in date_str else f"{date_str}T12:00:00+00:00"
     env = {
-        "GIT_AUTHOR_DATE": f"{date_str}T12:00:00+00:00",
-        "GIT_COMMITTER_DATE": f"{date_str}T12:00:00+00:00",
+        "GIT_AUTHOR_DATE": full,
+        "GIT_COMMITTER_DATE": full,
     }
     if env_extra:
         env.update(env_extra)
@@ -112,6 +125,8 @@ def build_fixture(tmp_dir=None):
     _write(repo, "io.py", _IO_V0)
     _write(repo, "store.py", _STORE_V0)
     _write(repo, "util.py", _UTIL_V0)
+    _write(repo, "calc.py", _CALC_V0)
+    _write(repo, "tiny.py", _TINY_V0)
     _write(repo, "tests/test_cache.py", _TEST_CACHE_V0)
     _write(repo, "tests/test_store.py", _TEST_STORE_V0)
     _write(repo, "README.md", "# test repo\n")
@@ -169,6 +184,30 @@ def build_fixture(tmp_dir=None):
     _write(repo, "utils.py", _UTIL_V0 + "\n# renamed\n")
     (repo / "util.py").unlink()
     shas["c_rename"] = _commit(repo, "Fix module naming", "2026-03-12")
+
+    # ── c12: "Fix wrong level default" — changed line starts with "--" ──────
+    # PASSES; exercises stateful hunk parsing (a removed line whose content
+    # begins with "--" appears as "---..." in the diff and must be counted).
+    _write(repo, "calc.py", _CALC_V1)
+    shas["c12"] = _commit(repo, "Fix wrong level default", "2026-03-13")
+
+    # ── c13: "Fix crash by removing broken module" — deletion — EXCLUDED ────
+    (repo / "tiny.py").unlink()
+    shas["c13"] = _commit(
+        repo, "Fix crash by removing broken module", "2026-03-14"
+    )
+
+    # ── c14: mode-only change (chmod) — 0 lines / 0 hunks — EXCLUDED ─────────
+    os.chmod(repo / "store.py", 0o755)
+    shas["c14"] = _commit(repo, "Fix executable bit on module", "2026-03-15")
+
+    # ── c15: timezone-boundary commit — PASSES, UTC date 2026-01-01 ──────────
+    # Committer date 2025-12-31T22:00:00-05:00 == 2026-01-01T03:00Z: in the
+    # default window once dates are compared in UTC.
+    _write(repo, "store.py", _STORE_V3)
+    shas["c15"] = _commit(
+        repo, "Fix silent None on missing key", "2025-12-31T22:00:00-05:00"
+    )
 
     # ── c2: merge commit — EXCLUDED ──────────────────────────────────────────
     # Create a side branch from current HEAD, add a non-conflicting file, merge
@@ -315,12 +354,67 @@ class Store:
         return self._items[key]
 """
 
+# Further store version for c15 (timezone-boundary commit): -1/+1 in fetch
+_STORE_V3 = """\
+\"\"\"Store module.\"\"\"
+
+
+class Store:
+    def __init__(self):
+        self._items = {}
+
+    def put(self, key, value):
+        if key is None:
+            raise ValueError("key must not be None")
+        self._items[key] = value
+
+    def fetch(self, key):
+        if key not in self._items:
+            raise KeyError(key)
+        return self._items[key]
+"""
+
 _UTIL_V0 = """\
 \"\"\"Utility functions.\"\"\"
 
 
 def clamp(value, lo, hi):
     return max(lo, min(hi, value))
+"""
+
+# calc.py docstring lines deliberately start with "--": when such a line is
+# removed, the diff line is "---level: 1" which a naive ^-(?!--) regex skips.
+_CALC_V0 = """\
+\"\"\"Calc module.
+
+usage:
+--verbose: enable verbose mode
+--level: 1
+\"\"\"
+
+
+def add(a, b):
+    return a + b
+"""
+
+# c12: change "--level: 1" -> "--level: 2"  (-1/+1, lines_changed = 2, 1 hunk)
+_CALC_V1 = """\
+\"\"\"Calc module.
+
+usage:
+--verbose: enable verbose mode
+--level: 2
+\"\"\"
+
+
+def add(a, b):
+    return a + b
+"""
+
+_TINY_V0 = """\
+\"\"\"Tiny module, deleted by c13.\"\"\"
+
+VALUE = 3
 """
 
 _TEST_CACHE_V0 = """\

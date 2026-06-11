@@ -99,19 +99,18 @@ def _repo_basename(repo_url: str) -> str:
     return base
 
 
-def _log_commits(clone_path: Path, since: str, until: str) -> list[dict]:
-    """Return commit records (sha, parents, author_date, committer_date, subject)."""
-    # Use NUL-separated fields to avoid issues with newlines in subjects
-    fmt = "%H%x00%P%x00%ai%x00%ci%x00%s"
+def _log_commits(clone_path: Path) -> list[dict]:
+    """Return commit records (sha, parents, author_date, committer_date, subject).
+
+    Enumerates ALL commits with no date pruning: git log --after/--before
+    prunes traversal on committer date, and non-monotonic committer dates
+    (rebases, imports) can hide in-window commits behind out-of-window ones.
+    The date window is applied in Python (_mine_repo, filter 2).
+    """
+    # NUL-separated fields; %aI/%cI are strict-ISO author/committer dates
+    fmt = "%H%x00%P%x00%aI%x00%cI%x00%s"
     result = _git(
-        [
-            "log",
-            "--all",
-            "--format=" + fmt,
-            f"--after={since}T00:00:00+00:00",
-            f"--before={until}T23:59:59+00:00",
-            "--date=iso-strict",
-        ],
+        ["log", "--all", "--format=" + fmt],
         cwd=clone_path,
     )
     commits = []
@@ -134,18 +133,27 @@ def _log_commits(clone_path: Path, since: str, until: str) -> list[dict]:
     return commits
 
 
-def _iso_date(date_str: str) -> str:
-    """Extract YYYY-MM-DD from an ISO date string."""
-    return date_str[:10]
+def _utc_date(iso_datetime: str) -> str:
+    """Convert a strict-ISO datetime (with offset) to its UTC calendar date."""
+    dt = datetime.datetime.fromisoformat(iso_datetime)
+    return dt.astimezone(datetime.timezone.utc).date().isoformat()
+
+
+_HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 def _parse_diff_for_file(clone_path: Path, sha: str, file_path: str):
     """Return (lines_changed, hunks, is_new_file, is_pure_rename, is_binary)
     for a specific file in a commit diff vs its first parent.
+
+    Hunks are parsed statefully: '+++'/'---' are treated as file headers only
+    outside hunk bodies; inside a hunk, body lines are consumed according to
+    the hunk header's old/new line counts, so real code lines starting with
+    '++' or '--' (e.g. a removed line whose content begins with '--') are
+    counted correctly.
     """
     result = _git(
-        ["diff", "--diff-filter=ACDMRTUXB", "-p", "--no-color",
-         f"{sha}^..{sha}", "--", file_path],
+        ["diff", "-p", "--no-color", f"{sha}^..{sha}", "--", file_path],
         cwd=clone_path,
     )
     diff_text = result.stdout
@@ -157,7 +165,7 @@ def _parse_diff_for_file(clone_path: Path, sha: str, file_path: str):
     # New file detection (no parent)
     is_new_file = bool(re.search(r"^new file mode", diff_text, re.MULTILINE))
 
-    # Pure rename: diff header shows rename but no content changes
+    # Pure rename: diff header shows rename with no content changes
     is_pure_rename = bool(
         re.search(r"^similarity index 100%", diff_text, re.MULTILINE)
     )
@@ -165,13 +173,39 @@ def _parse_diff_for_file(clone_path: Path, sha: str, file_path: str):
     if is_new_file or is_pure_rename:
         return None, None, is_new_file, is_pure_rename, False
 
-    # Count hunks and lines
-    hunks = len(re.findall(r"^@@", diff_text, re.MULTILINE))
-    added = len(re.findall(r"^\+(?!\+\+)", diff_text, re.MULTILINE))
-    removed = len(re.findall(r"^-(?!--)", diff_text, re.MULTILINE))
-    lines_changed = added + removed
+    # Stateful hunk walk: consume exactly the line counts each header declares
+    lines = diff_text.splitlines()
+    hunks = 0
+    added = 0
+    removed = 0
+    i = 0
+    n = len(lines)
+    while i < n:
+        m = _HUNK_HEADER.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        hunks += 1
+        old_left = int(m.group(1)) if m.group(1) is not None else 1
+        new_left = int(m.group(2)) if m.group(2) is not None else 1
+        i += 1
+        while i < n and (old_left > 0 or new_left > 0):
+            body = lines[i]
+            if body.startswith("+"):
+                added += 1
+                new_left -= 1
+            elif body.startswith("-"):
+                removed += 1
+                old_left -= 1
+            elif body.startswith("\\"):
+                pass  # "\ No newline at end of file" marker
+            else:
+                # context line (leading space, or empty for blank context)
+                old_left -= 1
+                new_left -= 1
+            i += 1
 
-    return lines_changed, hunks, False, False, False
+    return added + removed, hunks, False, False, False
 
 
 def _get_all_changed_files(clone_path: Path, sha: str):
@@ -217,10 +251,10 @@ def _get_license(clone_path: Path) -> str:
     return "Unknown"
 
 
-def _file_exists_at_parent(clone_path: Path, parent_sha: str, file_path: str) -> bool:
-    """Return True if file_path exists in parent_sha."""
+def _file_exists_at(clone_path: Path, sha: str, file_path: str) -> bool:
+    """Return True if file_path exists in the tree at sha."""
     result = _git(
-        ["ls-tree", "--name-only", parent_sha, file_path],
+        ["ls-tree", "--name-only", sha, file_path],
         cwd=clone_path,
         check=False,
     )
@@ -261,7 +295,7 @@ def _mine_repo(
     license_str = _get_license(clone_path)
     repo_basename = _repo_basename(repo_url)
 
-    commits = _log_commits(clone_path, since, until)
+    commits = _log_commits(clone_path)
 
     candidates = []
     total_scanned = 0
@@ -272,8 +306,8 @@ def _mine_repo(
         sha = commit["sha"]
         parents = commit["parents"]
         subject = commit["subject"]
-        author_date = _iso_date(commit["author_date_raw"])
-        committer_date = _iso_date(commit["committer_date_raw"])
+        author_date = _utc_date(commit["author_date_raw"])
+        committer_date = _utc_date(commit["committer_date_raw"])
         all_subjects.append(subject)
 
         # Filter 1: non-merge (exactly one parent)
@@ -281,6 +315,13 @@ def _mine_repo(
             continue
 
         parent_sha = parents[0]
+
+        # Filter 2: committer-date window, inclusive, compared as UTC dates.
+        # Applied here rather than via git log --after/--before because
+        # date-based traversal pruning can hide in-window commits behind
+        # non-monotonic (e.g. rebased) out-of-window neighbours.
+        if not (since <= committer_date <= until):
+            continue
 
         # Filter 3: subject regex
         if not _SUBJECT_INCLUDE.search(subject):
@@ -311,6 +352,10 @@ def _mine_repo(
 
         source_path, source_status = source_files[0]
 
+        # Filter 6 (part): exclude source-file deletions outright
+        if source_status == "D":
+            continue
+
         # Filter 4 continued: check binary
         lines_changed, hunks, is_new_file, is_pure_rename, is_binary = (
             _parse_diff_for_file(clone_path, sha, source_path)
@@ -319,20 +364,27 @@ def _mine_repo(
         if is_binary:
             continue
 
-        # Filter 6: not a pure rename; file exists in parent
+        # Filter 6: not a pure rename; file exists at BOTH parent and fix SHAs
+        # (excludes deletions and renames-with-edits whose recorded path is
+        # absent on one side)
         if is_pure_rename:
             continue
 
         if is_new_file:
             continue
 
-        if not _file_exists_at_parent(clone_path, parent_sha, source_path):
+        if not _file_exists_at(clone_path, parent_sha, source_path):
+            continue
+        if not _file_exists_at(clone_path, sha, source_path):
             continue
 
-        # Filter 5: size limits
-        if lines_changed is None or lines_changed > max_lines:
+        # Filter 5: size limits; degenerate changes (mode-only, empty diff)
+        # have 0 changed lines / 0 hunks and are excluded
+        if lines_changed is None or hunks is None:
             continue
-        if hunks is None or hunks > max_hunks:
+        if lines_changed <= 0 or hunks <= 0:
+            continue
+        if lines_changed > max_lines or hunks > max_hunks:
             continue
 
         # All filters passed — emit candidate
@@ -437,6 +489,19 @@ def main(argv=None):
         "%Y-%m-%dT%H:%M:%SZ"
     )
 
+    # Determinism: preserve prior mined_at per candidate when re-mining over
+    # an existing output file, so an unchanged cache yields a byte-identical
+    # file. Only genuinely new candidates get the current timestamp.
+    prior_mined_at: dict[str, str] = {}
+    if out_path.exists():
+        try:
+            for line in out_path.read_text().splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    prior_mined_at[rec["candidate_id"]] = rec["mined_at"]
+        except (json.JSONDecodeError, KeyError, OSError):
+            prior_mined_at = {}  # unreadable prior output: stamp everything fresh
+
     all_candidates = []
     failed_repos = []
     summary_rows = []
@@ -468,8 +533,28 @@ def main(argv=None):
             failed_repos.append(repo_url)
             summary_rows.append((repo_url, "?", "?", "-", "FAILED"))
 
-    # Sort candidates by (repo_url, committer_date)
-    all_candidates.sort(key=lambda c: (c["repo_url"], c["committer_date"]))
+    # Preserve prior mined_at for candidates already in the output file
+    for c in all_candidates:
+        if c["candidate_id"] in prior_mined_at:
+            c["mined_at"] = prior_mined_at[c["candidate_id"]]
+
+    # Stable total order: (repo_url, committer_date, fix_sha)
+    all_candidates.sort(
+        key=lambda c: (c["repo_url"], c["committer_date"], c["fix_sha"])
+    )
+
+    # Integrity: candidate_id must be unique within the output file
+    seen_ids: set[str] = set()
+    for c in all_candidates:
+        if c["candidate_id"] in seen_ids:
+            print(
+                f"error: duplicate candidate_id {c['candidate_id']!r} "
+                f"(two mined commits map to the same id; check repos.txt for "
+                f"repos sharing a basename)",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        seen_ids.add(c["candidate_id"])
 
     # Print summary table to stderr
     print("\n[mine] Summary", file=sys.stderr)

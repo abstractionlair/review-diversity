@@ -199,12 +199,22 @@ def _read_jsonl(path: Path, label: str) -> list[dict]:
     return records
 
 
+def _die(message: str):
+    """Print an error to stderr and exit 2 (data-integrity failure)."""
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
 def _load_candidates(path: Path) -> dict[str, dict]:
-    """Load candidates.jsonl → {candidate_id: record}. Exit 2 on problems."""
+    """Load candidates.jsonl → {candidate_id: record}. Exit 2 on problems,
+    including duplicate candidate_ids (never silently overwrite)."""
     records = _read_jsonl(path, str(path))
     result = {}
     for rec in records:
-        result[rec["candidate_id"]] = rec
+        cid = rec["candidate_id"]
+        if cid in result:
+            _die(f"duplicate candidate_id {cid!r} in {path}")
+        result[cid] = rec
     return result
 
 
@@ -519,14 +529,88 @@ def cmd_status(args):
 
 # ── export subcommand ─────────────────────────────────────────────────────────
 
-def _candidate_fingerprint(candidate: dict) -> dict:
-    """Extract the immutable fields of a candidate for equality checking."""
+def _validate_accept_verdict(label: str, verdict: dict, candidate: dict,
+                             total_lines: int):
+    """Fully validate an accepted verdict at export time. Exit 2 on violation.
+
+    Checks: bug_spans non-empty; each span's file ∈ [source_file]; start/end
+    integers with 1 <= start <= end <= line count at parent_sha; bug_type in
+    the CURATION.md taxonomy; note non-empty.
+    """
+    source_file = candidate["source_file"]
+    spans = verdict.get("bug_spans")
+    if not isinstance(spans, list) or not spans:
+        _die(f"{label}: bug_spans must be a non-empty list")
+    for span in spans:
+        if not isinstance(span, dict):
+            _die(f"{label}: span is not an object: {span!r}")
+        f = span.get("file")
+        if f != source_file:
+            _die(
+                f"{label}: span file {f!r} not in file_paths "
+                f"[{source_file!r}]"
+            )
+        start, end = span.get("start"), span.get("end")
+        if (not isinstance(start, int) or not isinstance(end, int)
+                or isinstance(start, bool) or isinstance(end, bool)):
+            _die(f"{label}: span start/end must be integers: {span}")
+        if not (1 <= start <= end <= total_lines):
+            _die(
+                f"{label}: span {span} out of range "
+                f"(need 1 <= start <= end <= {total_lines} lines at "
+                f"parent_sha {candidate['parent_sha'][:12]})"
+            )
+    bug_type = verdict.get("bug_type")
+    if bug_type not in BUG_TYPES:
+        _die(
+            f"{label}: bug_type {bug_type!r} not in taxonomy "
+            f"{sorted(BUG_TYPES)}"
+        )
+    note = verdict.get("note")
+    if not isinstance(note, str) or not note.strip():
+        _die(f"{label}: note must be a non-empty string")
+
+
+def _build_bug_record(bug_id: str, candidate: dict, verdict: dict,
+                      cache_dir: Path) -> dict:
+    """Build (and fully validate) the corpus record for one accepted bug.
+
+    Used both for newly exported bugs and to reconstruct existing entries
+    for the immutability check, so the two paths cannot drift.
+    """
+    source_file = candidate["source_file"]
+    clone_path = _clone_path_for(candidate["repo_url"], cache_dir)
+    try:
+        file_content = _get_file_at(
+            clone_path, candidate["parent_sha"], source_file
+        )
+    except Exception as exc:  # noqa: BLE001
+        _die(
+            f"{bug_id}: could not fetch {source_file} at "
+            f"{candidate['parent_sha'][:12]}: {exc}"
+        )
+
+    total_lines = _file_line_count(file_content)
+    _validate_accept_verdict(bug_id, verdict, candidate, total_lines)
+
     return {
-        "repo_url": candidate["repo_url"],
-        "fix_sha": candidate["fix_sha"],
-        "parent_sha": candidate["parent_sha"],
-        "source_file": candidate["source_file"],
+        "id": bug_id,
+        **{k: candidate[k] for k in (
+            "candidate_id", "repo_url", "fix_sha", "parent_sha",
+            "author_date", "committer_date", "mined_at",
+            "subject", "source_file", "test_files", "diff_stats", "license",
+        )},
+        "file_paths": [source_file],
+        "bug_spans": verdict["bug_spans"],
+        "bug_type": verdict["bug_type"],
+        "curation_note": verdict["note"],
+        "checksums": {source_file: _sha256(file_content)},
     }
+
+
+def _canonical(record: dict) -> str:
+    """Canonical JSON form for record equality comparison."""
+    return json.dumps(record, sort_keys=True)
 
 
 def cmd_export(args):
@@ -544,10 +628,6 @@ def cmd_export(args):
         cid: v for cid, v in verdicts.items() if v["verdict"] == "accept"
     }
 
-    if not accepted_verdicts:
-        print("error: nothing to export (0 accepted candidates)", file=sys.stderr)
-        sys.exit(1)
-
     # Load existing corpus for append-only ID assignment
     existing_corpus: list[dict] = []
     existing_by_id: dict[str, dict] = {}
@@ -559,24 +639,38 @@ def cmd_export(args):
             existing_by_id[bug["id"]] = bug
             existing_by_cid[bug["candidate_id"]] = bug
 
-    # Check immutability: existing entries must not change
+    # "Nothing to export" only when there is also no existing corpus to
+    # re-validate; an existing corpus with zero effective accepts is an
+    # integrity violation caught by the immutability check below.
+    if not accepted_verdicts and not existing_corpus:
+        print("error: nothing to export (0 accepted candidates)", file=sys.stderr)
+        sys.exit(1)
+
+    # Immutability check: for every existing entry, reconstruct the would-be
+    # exported record from current candidates + verdicts + cache (including
+    # recomputed checksums and re-validated spans) and compare canonically.
+    # ANY difference aborts — corpus entries are immutable once issued.
     for bug in existing_corpus:
         cid = bug["candidate_id"]
-        if cid in candidates:
-            old_fp = {
-                "repo_url": bug["repo_url"],
-                "fix_sha": bug["fix_sha"],
-                "parent_sha": bug["parent_sha"],
-                "source_file": bug["source_file"],
-            }
-            new_fp = _candidate_fingerprint(candidates[cid])
-            if old_fp != new_fp:
-                print(
-                    f"error: candidate data changed for already-issued ID {bug['id']} "
-                    f"(candidate {cid}). Corpus entries are immutable.",
-                    file=sys.stderr,
-                )
-                sys.exit(2)
+        bid = bug["id"]
+        if cid not in candidates:
+            _die(
+                f"existing corpus entry {bid} references candidate {cid} "
+                f"which is missing from the candidates file; corpus entries "
+                f"are immutable"
+            )
+        effective = verdicts.get(cid)
+        if effective is None or effective.get("verdict") != "accept":
+            _die(
+                f"existing corpus entry {bid}: effective verdict for {cid} "
+                f"is no longer accept; corpus entries are immutable"
+            )
+        rebuilt = _build_bug_record(bid, candidates[cid], effective, cache_dir)
+        if _canonical(rebuilt) != _canonical(bug):
+            _die(
+                f"candidate data changed for already-issued ID {bid} "
+                f"(candidate {cid}); corpus entries are immutable"
+            )
 
     # Determine next ID number
     max_id_num = 0
@@ -585,81 +679,36 @@ def cmd_export(args):
         if m:
             max_id_num = max(max_id_num, int(m.group(1)))
 
-    # Build new entries: candidates accepted but not yet in corpus
-    new_accepted_cids = [
-        cid for cid in accepted_verdicts if cid not in existing_by_cid
-    ]
-    # On first export (no existing corpus), IDs follow (repo, committer date)
-    # order per the spec; on later exports, new entries get IDs in acceptance
-    # order (order of first appearance in the verdicts file).
-    verdict_records = _read_jsonl(verdicts_path, str(verdicts_path))
-    verdict_order = []
-    seen = set()
-    for vr in verdict_records:
-        cid = vr["candidate_id"]
-        if cid in accepted_verdicts and cid not in existing_by_cid and cid not in seen:
-            verdict_order.append(cid)
-            seen.add(cid)
+    # Build new entries: candidates accepted but not yet in corpus.
+    new_cids = [cid for cid in accepted_verdicts if cid not in existing_by_cid]
     if not existing_corpus:
-        verdict_order.sort(
+        # First export: IDs follow (repo, committer date) order per the spec.
+        new_cids.sort(
             key=lambda cid: (
                 candidates[cid]["repo_url"],
                 candidates[cid]["committer_date"],
                 cid,
             )
         )
+    else:
+        # Later exports: acceptance order = line number of the EFFECTIVE
+        # accept line (the last line that set verdict=accept; a candidate
+        # rejected then re-accepted sorts by its accept line, not the reject).
+        verdict_records = _read_jsonl(verdicts_path, str(verdicts_path))
+        last_accept_line: dict[str, int] = {}
+        for idx, vr in enumerate(verdict_records):
+            if vr.get("verdict") == "accept":
+                last_accept_line[vr["candidate_id"]] = idx
+        new_cids.sort(key=lambda cid: last_accept_line[cid])
 
     new_bugs = []
-    for cid in verdict_order:
+    for cid in new_cids:
         max_id_num += 1
         bug_id = f"bug-{max_id_num:03d}"
-
-        candidate = candidates[cid]
-        verdict = accepted_verdicts[cid]
-        source_file = candidate["source_file"]
-
-        # Validate spans against file line count at parent_sha
-        clone_path = _clone_path_for(candidate["repo_url"], cache_dir)
-        try:
-            file_content = _get_file_at(
-                clone_path, candidate["parent_sha"], source_file
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(
-                f"error: could not fetch {source_file} at {candidate['parent_sha'][:12]}: {exc}",
-                file=sys.stderr,
-            )
-            sys.exit(2)
-
-        total_lines = _file_line_count(file_content)
-        for span in verdict["bug_spans"]:
-            if span["start"] < 1 or span["end"] > total_lines:
-                print(
-                    f"error: span {span} is out of range for {bug_id} "
-                    f"(file has {total_lines} lines at parent_sha {candidate['parent_sha'][:12]})",
-                    file=sys.stderr,
-                )
-                sys.exit(2)
-
-        # Compute checksum
-        checksum = _sha256(file_content)
-        checksums = {source_file: checksum}
-        # Also include test files' checksums? No — spec says "one checksum per file_paths entry"
-        # and file_paths is [source_file]
-
-        bug = {
-            "id": bug_id,
-            **{k: candidate[k] for k in (
-                "candidate_id", "repo_url", "fix_sha", "parent_sha",
-                "author_date", "committer_date", "mined_at",
-                "subject", "source_file", "test_files", "diff_stats", "license",
-            )},
-            "bug_spans": verdict["bug_spans"],
-            "bug_type": verdict["bug_type"],
-            "curation_note": verdict["note"],
-            "checksums": checksums,
-        }
-        new_bugs.append(bug)
+        new_bugs.append(
+            _build_bug_record(bug_id, candidates[cid], accepted_verdicts[cid],
+                              cache_dir)
+        )
 
     # Final corpus = existing + new
     output_corpus = existing_corpus + new_bugs

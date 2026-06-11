@@ -28,6 +28,18 @@ Scenarios:
   Scenario 3  test_scenario3_append_only_ids
   Scenario 4  test_scenario4_reader_reproduces
   Scenario 5  test_scenario5_upstream_vanished
+
+Micro-review findings (2026-06-11, NEEDS-REWORK round):
+  F01  test_finding01_export_verdict_validation
+  F02  test_finding02_immutability_{verdict_change,missing_candidate,flipped_to_reject}
+  F03  test_finding03_file_paths_{exported,fetch_checksum_keys,fetch_mismatch}
+  F04  test_finding04_{empty_diff_fails,wrong_parent_fails}
+  F05  test_finding05_later_export_effective_accept_order
+  F06  test_finding06_lines_changed_dash_content
+  F07  test_finding07_{deletion_excluded,mode_only_excluded}
+  F08  test_ac02_mine_deterministic (byte identity incl. mined_at)
+  F09  test_finding09_{utc_committer_date,no_date_pruning}
+  F10  test_finding10_{mine_duplicate_ids,curate_duplicate_candidates}
 """
 
 import io
@@ -170,9 +182,14 @@ def test_ac01_mine_fixture_filters(fixture_dir, work_dir):
     assert c5_id in candidate_ids, f"c5 not found in {candidate_ids}"
     assert c11_id in candidate_ids, f"c11 not found in {candidate_ids}"
 
+    # c12 (dash-prefixed content lines) and c15 (timezone boundary) also pass
+    assert f"{repo_basename}-{shas['c12'][:7]}" in candidate_ids
+    assert f"{repo_basename}-{shas['c15'][:7]}" in candidate_ids
+
     # Excluded: c2 (merge), c3 (test only), c4 (too many lines),
     #           c6 (revert), c7 (typo+doc), c9 (two source files),
-    #           c10 (out-of-window), c_binary, c_rename
+    #           c10 (out-of-window), c13 (source deletion),
+    #           c14 (mode-only change), c_binary, c_rename
     excluded = {
         f"{repo_basename}-{shas['c2'][:7]}",
         f"{repo_basename}-{shas['c3'][:7]}",
@@ -181,6 +198,8 @@ def test_ac01_mine_fixture_filters(fixture_dir, work_dir):
         f"{repo_basename}-{shas['c7'][:7]}",
         f"{repo_basename}-{shas['c9'][:7]}",
         f"{repo_basename}-{shas['c10'][:7]}",
+        f"{repo_basename}-{shas['c13'][:7]}",
+        f"{repo_basename}-{shas['c14'][:7]}",
         f"{repo_basename}-{shas['c_binary'][:7]}",
         f"{repo_basename}-{shas['c_rename'][:7]}",
     }
@@ -211,28 +230,37 @@ def test_ac01_mine_fixture_filters(fixture_dir, work_dir):
     assert c1["committer_date"]
 
 
-# ── AC 02: re-run produces byte-identical output (modulo mined_at) ────────────
+# ── AC 02 / finding 8: re-run over the same --out is fully byte-identical ────
 
 def test_ac02_mine_deterministic(fixture_dir, work_dir):
-    """AC02: re-running mine.py against unchanged cache produces byte-identical
-    candidates.jsonl modulo mined_at."""
+    """AC02 + review finding 8: re-running mine.py over an unchanged cache and
+    an existing --out file produces a fully byte-identical candidates.jsonl —
+    prior mined_at values are preserved per candidate, so no field needs to be
+    excluded from the comparison."""
     repo_path, shas = fixture_dir
-    out1 = work_dir / "candidates1.jsonl"
-    out2 = work_dir / "candidates2.jsonl"
+    out = work_dir / "candidates.jsonl"
 
-    _run_mine(str(repo_path), str(work_dir), out1)
-    _run_mine(str(repo_path), str(work_dir), out2)
+    _run_mine(str(repo_path), str(work_dir), out)
+    records = _read_jsonl(out)
+    assert records, "first mine produced no output"
 
-    records1 = _read_jsonl(out1)
-    records2 = _read_jsonl(out2)
+    # Simulate an earlier mining session: rewrite all mined_at values to a
+    # fixed past timestamp. A correct re-run preserves them per candidate; a
+    # re-stamping implementation would overwrite them with "now". (This also
+    # de-flakes the comparison: two fresh runs in the same wall-clock second
+    # would be byte-identical by coincidence.)
+    for r in records:
+        r["mined_at"] = "2025-01-01T00:00:00Z"
+    _write_jsonl(out, records)
+    expected_bytes = out.read_bytes()
 
-    assert len(records1) == len(records2), "Different number of records"
+    _run_mine(str(repo_path), str(work_dir), out)
+    second_bytes = out.read_bytes()
 
-    # Compare all fields except mined_at
-    for r1, r2 in zip(records1, records2):
-        r1_no_ts = {k: v for k, v in r1.items() if k != "mined_at"}
-        r2_no_ts = {k: v for k, v in r2.items() if k != "mined_at"}
-        assert r1_no_ts == r2_no_ts, f"Records differ (excluding mined_at):\n{r1}\n{r2}"
+    assert second_bytes == expected_bytes, (
+        "re-run over unchanged cache is not byte-identical "
+        "(prior mined_at not preserved?)"
+    )
 
 
 # ── AC 03: review resume shows only unjudged; skipped reappear ────────────────
@@ -1350,3 +1378,598 @@ def test_fetch_help():
         capture_output=True, text=True,
     )
     assert result.returncode == 0
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Micro-review finding tests (2026-06-11 NEEDS-REWORK round)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _accept_verdict(cid, spans, bug_type="logic", note="a note"):
+    """Build an accept verdict dict."""
+    return {
+        "candidate_id": cid,
+        "verdict": "accept",
+        "bug_spans": spans,
+        "bug_type": bug_type,
+        "note": note,
+        "decided_at": "2026-06-01T10:00:00Z",
+    }
+
+
+def _git_show(repo, sha, path):
+    """Return raw bytes of path at sha in repo."""
+    result = subprocess.run(
+        ["git", "show", f"{sha}:{path}"],
+        cwd=str(repo), capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr.decode()
+    return result.stdout
+
+
+def _sha256_str(content: bytes) -> str:
+    import hashlib
+    return f"sha256:{hashlib.sha256(content).hexdigest()}"
+
+
+# ── Finding 1: full verdict validation at export ──────────────────────────────
+
+def test_finding01_export_verdict_validation(fixture_dir, work_dir):
+    """F01: export fully validates accepted verdicts — wrong span file,
+    inverted span, empty spans, unknown bug_type, and empty note each
+    abort with exit 2. (Old code passed all five.)"""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    cache_dir = work_dir / "clones"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"  # source_file = cache.py
+
+    bad_verdicts = [
+        # span on the wrong file (in range for cache.py's line count)
+        ("wrong span file",
+         _accept_verdict(c1_id, [{"file": "store.py", "start": 1, "end": 2}])),
+        # inverted span (start > end, both individually in range)
+        ("inverted span",
+         _accept_verdict(c1_id, [{"file": "cache.py", "start": 10, "end": 5}])),
+        # empty bug_spans
+        ("empty spans", _accept_verdict(c1_id, [])),
+        # bug_type outside the taxonomy
+        ("bad bug_type",
+         _accept_verdict(c1_id, [{"file": "cache.py", "start": 14, "end": 16}],
+                         bug_type="banana")),
+        # empty note
+        ("empty note",
+         _accept_verdict(c1_id, [{"file": "cache.py", "start": 14, "end": 16}],
+                         note="")),
+        # non-integer span bounds
+        ("non-integer span",
+         _accept_verdict(c1_id, [{"file": "cache.py", "start": "14", "end": 16}])),
+    ]
+
+    for label, verdict in bad_verdicts:
+        verdicts_path = work_dir / f"verdicts_{label.replace(' ', '_')}.jsonl"
+        corpus_path = work_dir / f"corpus_{label.replace(' ', '_')}.jsonl"
+        _write_verdict(verdicts_path, verdict)
+        rc, stdout, stderr = _run_curate(
+            "export", candidates_path, verdicts_path,
+            cache_dir=cache_dir, out_path=corpus_path,
+        )
+        assert rc == 2, (
+            f"[{label}] expected exit 2, got {rc}\nstderr: {stderr}"
+        )
+        assert not corpus_path.exists() or not _read_jsonl(corpus_path), (
+            f"[{label}] corpus written despite invalid verdict"
+        )
+
+
+# ── Finding 2: immutability check covers spans/verdict/checksums ─────────────
+
+def _export_one(work_dir, candidates_path, verdicts_path, corpus_path, cid,
+                spans, **kw):
+    """Accept cid and export; assert success."""
+    _write_verdict(verdicts_path, _accept_verdict(cid, spans, **kw))
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 0, f"setup export failed: {stderr}"
+
+
+def test_finding02_immutability_verdict_change(fixture_dir, work_dir):
+    """F02: changing an exported bug's spans (via a later verdict line)
+    aborts re-export with exit 2. (Old fingerprint ignored verdict fields.)"""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # Later verdict line changes the spans (last line wins -> effective)
+    _write_verdict(verdicts_path, _accept_verdict(
+        c1_id, [{"file": "cache.py", "start": 8, "end": 9}],
+        note="changed my mind about the span",
+    ))
+
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 2, f"expected exit 2 on span change, got {rc}\nstderr: {stderr}"
+    assert "immutable" in stderr.lower()
+
+
+def test_finding02_immutability_missing_candidate(fixture_dir, work_dir):
+    """F02: an existing corpus entry whose candidate vanished from
+    candidates.jsonl aborts export with exit 2."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    c5_id = f"{repo_basename}-{shas['c5'][:7]}"
+
+    # Export both c1 and c5
+    _write_verdict(verdicts_path, _accept_verdict(
+        c1_id, [{"file": "cache.py", "start": 14, "end": 16}]))
+    _write_verdict(verdicts_path, _accept_verdict(
+        c5_id, [{"file": "store.py", "start": 9, "end": 9}],
+        bug_type="none-handling"))
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 0, stderr
+
+    # Remove c1 from candidates AND its verdict (so the orphan-verdict check
+    # doesn't fire first); c5 keeps the export non-empty.
+    candidates = [c for c in _read_jsonl(candidates_path)
+                  if c["candidate_id"] != c1_id]
+    _write_jsonl(candidates_path, candidates)
+    verdicts = [v for v in _read_jsonl(verdicts_path)
+                if v["candidate_id"] != c1_id]
+    _write_jsonl(verdicts_path, verdicts)
+
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 2, f"expected exit 2 for missing candidate, got {rc}\n{stderr}"
+    assert "missing" in stderr.lower()
+
+
+def test_finding02_immutability_flipped_to_reject(fixture_dir, work_dir):
+    """F02: flipping an exported bug's effective verdict to reject aborts
+    re-export with exit 2."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    c5_id = f"{repo_basename}-{shas['c5'][:7]}"
+
+    _write_verdict(verdicts_path, _accept_verdict(
+        c1_id, [{"file": "cache.py", "start": 14, "end": 16}]))
+    _write_verdict(verdicts_path, _accept_verdict(
+        c5_id, [{"file": "store.py", "start": 9, "end": 9}],
+        bug_type="none-handling"))
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 0, stderr
+
+    # Later reject line flips c1's effective verdict
+    _write_verdict(verdicts_path, {
+        "candidate_id": c1_id, "verdict": "reject",
+        "note": "second thoughts", "decided_at": "2026-06-02T10:00:00Z",
+    })
+
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 2, f"expected exit 2 for flipped verdict, got {rc}\n{stderr}"
+    assert "no longer accept" in stderr
+
+
+# ── Finding 3: file_paths emitted by export, enforced by fetch ────────────────
+
+def test_finding03_file_paths_exported(fixture_dir, work_dir):
+    """F03: exported records carry file_paths == [source_file]."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    bug = _read_jsonl(corpus_path)[0]
+    assert bug["file_paths"] == [bug["source_file"]] == ["cache.py"]
+    assert set(bug["checksums"].keys()) == set(bug["file_paths"])
+
+
+def test_finding03_fetch_checksum_keys_must_match(fixture_dir, work_dir):
+    """F03: fetch fails a bug whose checksums keys != set(file_paths), even
+    when the file_paths entry itself has a correct checksum. (Old fetch
+    ignored extra checksum keys entirely.)"""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+    bugs_dest = work_dir / "bugs"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # Add a ghost checksum key: cache.py's own checksum stays correct
+    corpus = _read_jsonl(corpus_path)
+    corpus[0]["checksums"]["ghost.py"] = "sha256:" + "0" * 64
+    _write_jsonl(corpus_path, corpus)
+
+    rc, stdout, stderr = _run_fetch(corpus_path, bugs_dest, "bug-001")
+    assert rc == 1, f"expected exit 1 for checksum-key mismatch, got {rc}"
+    assert "checksums keys" in stdout + stderr
+
+
+def test_finding03_fetch_file_paths_mismatch(fixture_dir, work_dir):
+    """F03: fetch fails a bug whose file_paths is absent or differs from
+    [source_file]. (Old fetch hard-coded [source_file] and never looked.)"""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+    bugs_dest = work_dir / "bugs"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # Case A: file_paths key removed entirely
+    corpus = _read_jsonl(corpus_path)
+    del corpus[0]["file_paths"]
+    _write_jsonl(corpus_path, corpus)
+    rc, stdout, stderr = _run_fetch(corpus_path, bugs_dest, "bug-001")
+    assert rc == 1, f"expected exit 1 for missing file_paths, got {rc}"
+    assert "file_paths" in stdout + stderr
+
+    # Case B: file_paths disagrees with source_file
+    corpus = _read_jsonl(corpus_path)
+    corpus[0]["file_paths"] = ["cache.py", "extra.py"]
+    _write_jsonl(corpus_path, corpus)
+    rc, stdout, stderr = _run_fetch(corpus_path, bugs_dest, "bug-001")
+    assert rc == 1, f"expected exit 1 for file_paths mismatch, got {rc}"
+    assert "file_paths" in stdout + stderr
+
+
+# ── Finding 4: empty diff is a failure; parent pin verified ───────────────────
+
+def test_finding04_empty_diff_fails(fixture_dir, work_dir):
+    """F04: a corpus row whose pinned commit does not touch file_paths
+    (empty fix.diff) FAILS verification. (Old fetch skipped the round-trip
+    and reported OK.)"""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+    bugs_dest = work_dir / "bugs"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # Tamper: point the row at util.py, which c1 does NOT touch. Use the
+    # real checksum of util.py at parent_sha so checksum verification passes
+    # and only the (previously skipped) diff check can catch it.
+    corpus = _read_jsonl(corpus_path)
+    bug = corpus[0]
+    util_content = _git_show(repo_path, bug["parent_sha"], "util.py")
+    bug["source_file"] = "util.py"
+    bug["file_paths"] = ["util.py"]
+    bug["checksums"] = {"util.py": _sha256_str(util_content)}
+    bug["bug_spans"] = [{"file": "util.py", "start": 1, "end": 1}]
+    _write_jsonl(corpus_path, corpus)
+
+    rc, stdout, stderr = _run_fetch(corpus_path, bugs_dest, "bug-001")
+    assert rc == 1, (
+        f"expected exit 1 for empty fix.diff, got {rc}\n{stdout}\n{stderr}"
+    )
+    assert "EMPTY" in stdout + stderr
+
+
+def test_finding04_wrong_parent_fails(fixture_dir, work_dir):
+    """F04: a corpus row pinning a grandparent as parent_sha FAILS the
+    sole-parent check, even when checksum and diff round-trip would pass
+    (the file is identical at parent and grandparent)."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+    bugs_dest = work_dir / "bugs"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # c1's parent is c10; pin the grandparent (root) instead. cache.py is
+    # untouched by c10, so its checksum at root equals the one at c10 and
+    # the diff still applies — only the parent check can catch this.
+    corpus = _read_jsonl(corpus_path)
+    bug = corpus[0]
+    assert bug["parent_sha"] == shas["c10"], "fixture invariant: c1^ == c10"
+    root_content = _git_show(repo_path, shas["root"], "cache.py")
+    bug["parent_sha"] = shas["root"]
+    bug["checksums"] = {"cache.py": _sha256_str(root_content)}
+    _write_jsonl(corpus_path, corpus)
+
+    rc, stdout, stderr = _run_fetch(corpus_path, bugs_dest, "bug-001")
+    assert rc == 1, (
+        f"expected exit 1 for wrong parent pin, got {rc}\n{stdout}\n{stderr}"
+    )
+    assert "parent" in (stdout + stderr).lower()
+
+
+# ── Finding 5: later-export ordering by effective accept line ─────────────────
+
+def test_finding05_later_export_effective_accept_order(fixture_dir, work_dir):
+    """F05: on a later export, new bugs are ordered by the line of their
+    EFFECTIVE accept verdict; a reject-then-accept candidate sorts by its
+    accept line, not its earlier reject line."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+    corpus_path = work_dir / "corpus.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c1_id = f"{repo_basename}-{shas['c1'][:7]}"
+    c5_id = f"{repo_basename}-{shas['c5'][:7]}"
+    c11_id = f"{repo_basename}-{shas['c11'][:7]}"
+
+    # First export: just c1 -> bug-001
+    _export_one(work_dir, candidates_path, verdicts_path, corpus_path,
+                c1_id, [{"file": "cache.py", "start": 14, "end": 16}])
+
+    # line 2: reject c11; line 3: accept c5; line 4: accept c11.
+    # Effective accept lines: c5 = 3, c11 = 4 -> c5 is bug-002, c11 bug-003.
+    # (First-occurrence ordering would wrongly give c11 bug-002 via line 2.)
+    _write_verdict(verdicts_path, {
+        "candidate_id": c11_id, "verdict": "reject",
+        "note": "not sure yet", "decided_at": "2026-06-02T09:00:00Z",
+    })
+    _write_verdict(verdicts_path, _accept_verdict(
+        c5_id, [{"file": "store.py", "start": 9, "end": 9}],
+        bug_type="none-handling"))
+    _write_verdict(verdicts_path, _accept_verdict(
+        c11_id, [{"file": "store.py", "start": 12, "end": 13}]))
+
+    rc, stdout, stderr = _run_curate(
+        "export", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones", out_path=corpus_path,
+    )
+    assert rc == 0, stderr
+
+    corpus = _read_jsonl(corpus_path)
+    by_id = {b["id"]: b["candidate_id"] for b in corpus}
+    assert by_id["bug-001"] == c1_id
+    assert by_id["bug-002"] == c5_id, (
+        f"bug-002 should be c5 (accept line 3), got {by_id['bug-002']}"
+    )
+    assert by_id["bug-003"] == c11_id, (
+        f"bug-003 should be c11 (accept line 4), got {by_id['bug-003']}"
+    )
+
+
+# ── Finding 6: stateful hunk parsing of lines_changed ─────────────────────────
+
+def test_finding06_lines_changed_dash_content(fixture_dir, work_dir):
+    """F06: a changed line whose content starts with '--' (appearing as
+    '---...' in the diff) is counted. c12 replaces one such line:
+    lines_changed must be 2 (1 removed + 1 added), not 1."""
+    repo_path, shas = fixture_dir
+    out_path = work_dir / "candidates.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), out_path)
+    candidates = _read_jsonl(out_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c12_id = f"{repo_basename}-{shas['c12'][:7]}"
+
+    c12 = next((c for c in candidates if c["candidate_id"] == c12_id), None)
+    assert c12 is not None, "c12 should pass all filters"
+    assert c12["diff_stats"] == {"lines_changed": 2, "hunks": 1}, (
+        f"c12 diff_stats wrong: {c12['diff_stats']} "
+        f"(naive ^-(?!--) parsing undercounts the '---level' line)"
+    )
+
+
+# ── Finding 7: degenerate changes excluded ────────────────────────────────────
+
+def test_finding07_deletion_excluded(fixture_dir, work_dir):
+    """F07: a commit that deletes a source file (status D) is excluded even
+    when its diff is small and its subject matches."""
+    repo_path, shas = fixture_dir
+    out_path = work_dir / "candidates.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), out_path)
+    ids = {c["candidate_id"] for c in _read_jsonl(out_path)}
+    repo_basename = str(repo_path).split("/")[-1]
+    assert f"{repo_basename}-{shas['c13'][:7]}" not in ids, (
+        "source-file deletion must be excluded"
+    )
+
+
+def test_finding07_mode_only_excluded(fixture_dir, work_dir):
+    """F07: a mode-only change (chmod, 0 changed lines / 0 hunks) is
+    excluded; candidates require lines_changed > 0 and hunks > 0."""
+    repo_path, shas = fixture_dir
+    out_path = work_dir / "candidates.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), out_path)
+    candidates = _read_jsonl(out_path)
+    ids = {c["candidate_id"] for c in candidates}
+    repo_basename = str(repo_path).split("/")[-1]
+    assert f"{repo_basename}-{shas['c14'][:7]}" not in ids, (
+        "mode-only change must be excluded"
+    )
+    for c in candidates:
+        assert c["diff_stats"]["lines_changed"] > 0
+        assert c["diff_stats"]["hunks"] > 0
+
+
+# ── Finding 9: window filtering in Python over UTC dates ──────────────────────
+
+def test_finding09_utc_committer_date(fixture_dir, work_dir):
+    """F09: committer dates are recorded as UTC calendar dates. c15 is
+    committed 2025-12-31T22:00-05:00 == 2026-01-01T03:00Z: it is IN the
+    default window and its committer_date is 2026-01-01, not 2025-12-31."""
+    repo_path, shas = fixture_dir
+    out_path = work_dir / "candidates.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), out_path)
+    candidates = _read_jsonl(out_path)
+    repo_basename = str(repo_path).split("/")[-1]
+    c15_id = f"{repo_basename}-{shas['c15'][:7]}"
+
+    c15 = next((c for c in candidates if c["candidate_id"] == c15_id), None)
+    assert c15 is not None, "c15 (UTC date 2026-01-01) should be in window"
+    assert c15["committer_date"] == "2026-01-01", (
+        f"committer_date must be the UTC date, got {c15['committer_date']} "
+        f"(local-offset date leak)"
+    )
+
+
+def test_finding09_no_date_pruning(work_dir):
+    """F09: an in-window commit buried beneath many out-of-window commits is
+    still mined. git log --after prunes traversal on committer date and
+    hides such commits entirely (verified empirically: 10 out-of-window
+    commits at the tip hide everything beneath them)."""
+    repo = work_dir / "nonmono"
+    repo.mkdir()
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t.com",
+        "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t.com",
+        "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(repo),
+    }
+
+    def commit(subject, date):
+        e = dict(env)
+        e["GIT_AUTHOR_DATE"] = f"{date}T12:00:00+00:00"
+        e["GIT_COMMITTER_DATE"] = f"{date}T12:00:00+00:00"
+        subprocess.run(["git", "add", "-A"], cwd=str(repo), env=e,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", subject], cwd=str(repo),
+                       env=e, capture_output=True)
+
+    subprocess.run(["git", "init", "-q", "--initial-branch=main"],
+                   cwd=str(repo), env=env, capture_output=True)
+    (repo / "mod.py").write_text("x = 1\n")
+    commit("Initial", "2019-06-01")
+    (repo / "mod.py").write_text("x = 1\ny = 2\n")
+    commit("Fix hidden bug in module", "2026-02-01")  # IN window
+    for i in range(1, 11):  # 10 out-of-window commits on top
+        (repo / f"notes_{i}.txt").write_text(f"note {i}\n")
+        commit(f"update notes {i}", "2020-06-01")
+
+    out_path = work_dir / "nonmono_candidates.jsonl"
+    repos_file = work_dir / "nonmono_repos.txt"
+    repos_file.write_text(f"file://{repo}\n")
+    result = subprocess.run([
+        sys.executable,
+        str(Path(__file__).parent.parent / "corpus" / "mine.py"),
+        "--repos", str(repos_file),
+        "--out", str(out_path),
+        "--cache", str(work_dir / "nonmono_clones"),
+        "--since", "2026-01-01", "--until", "2026-12-31",
+    ], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+    candidates = _read_jsonl(out_path)
+    subjects = [c["subject"] for c in candidates]
+    assert "Fix hidden bug in module" in subjects, (
+        f"in-window commit hidden behind out-of-window tip commits was not "
+        f"mined; got {subjects}"
+    )
+
+
+# ── Finding 10: duplicate candidate_ids are fatal ─────────────────────────────
+
+def test_finding10_mine_duplicate_ids(fixture_dir, work_dir):
+    """F10: two repos sharing a basename (and thus colliding candidate_ids)
+    abort mine.py with exit 2."""
+    repo_path, shas = fixture_dir
+
+    # Two copies of the fixture under the same basename -> identical SHAs
+    # -> identical candidate_ids from two distinct repo URLs.
+    copy_a = work_dir / "a" / "fixture_repo"
+    copy_b = work_dir / "b" / "fixture_repo"
+    shutil.copytree(repo_path, copy_a)
+    shutil.copytree(repo_path, copy_b)
+
+    repos_file = work_dir / "dup_repos.txt"
+    repos_file.write_text(f"file://{copy_a}\nfile://{copy_b}\n")
+    out_path = work_dir / "dup_candidates.jsonl"
+
+    result = subprocess.run([
+        sys.executable,
+        str(Path(__file__).parent.parent / "corpus" / "mine.py"),
+        "--repos", str(repos_file),
+        "--out", str(out_path),
+        "--cache", str(work_dir / "dup_clones"),
+        "--since", "2026-01-01", "--until", "2026-12-31",
+    ], capture_output=True, text=True)
+
+    assert result.returncode == 2, (
+        f"expected exit 2 for duplicate candidate_ids, got "
+        f"{result.returncode}\n{result.stderr}"
+    )
+    assert "duplicate" in result.stderr.lower()
+
+
+def test_finding10_curate_duplicate_candidates(fixture_dir, work_dir):
+    """F10: duplicate candidate_id lines in candidates.jsonl abort curate.py
+    with exit 2 instead of silently keeping the last one."""
+    repo_path, shas = fixture_dir
+    candidates_path = work_dir / "candidates.jsonl"
+    verdicts_path = work_dir / "verdicts.jsonl"
+
+    _run_mine(str(repo_path), str(work_dir), candidates_path)
+    candidates = _read_jsonl(candidates_path)
+    assert candidates
+
+    # Duplicate the first candidate line
+    with open(candidates_path, "a") as f:
+        f.write(json.dumps(candidates[0]) + "\n")
+
+    rc, stdout, stderr = _run_curate(
+        "status", candidates_path, verdicts_path,
+        cache_dir=work_dir / "clones",
+    )
+    assert rc == 2, f"expected exit 2 for duplicate candidate, got {rc}"
+    assert "duplicate" in stderr.lower()

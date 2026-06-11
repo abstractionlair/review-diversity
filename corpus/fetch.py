@@ -145,10 +145,27 @@ def _fetch_bug(bug: dict, dest_dir: Path) -> tuple[bool, list[str]]:
     fix_sha = bug["fix_sha"]
     parent_sha = bug["parent_sha"]
     source_file = bug["source_file"]
-    file_paths = [source_file]
     checksums = bug["checksums"]
 
     errors = []
+
+    # Schema checks: file_paths drives everything below. It must be present,
+    # must (for the single-file v1.1 corpus) equal [source_file], and must
+    # agree exactly with the committed checksum keys.
+    file_paths = bug.get("file_paths")
+    if file_paths != [source_file]:
+        errors.append(
+            f"  file_paths {file_paths!r} != [source_file] "
+            f"{[source_file]!r} (single-file corpus v1.1)"
+        )
+        return False, errors
+    if set(checksums.keys()) != set(file_paths):
+        errors.append(
+            f"  checksums keys {sorted(checksums.keys())} != file_paths "
+            f"{sorted(file_paths)}"
+        )
+        return False, errors
+
     bug_dest = dest_dir / bug_id
     files_dest = bug_dest / "files"
 
@@ -168,6 +185,23 @@ def _fetch_bug(bug: dict, dest_dir: Path) -> tuple[bool, list[str]]:
             f"  repo unreachable or SHA not found: {repo_url} "
             f"parent={parent_sha[:12]} fix={fix_sha[:12]}\n"
             f"  {exc.stderr}"
+        )
+        return False, errors
+
+    # Verify the pinned parent relationship: parent_sha must be the SOLE
+    # parent of fix_sha (a corpus row pinning a grandparent or a merge would
+    # otherwise "verify" against the wrong buggy state).
+    parents_result = _git(
+        ["rev-list", "--parents", "-n1", fix_sha],
+        cwd=repo_cache,
+        check=False,
+    )
+    parent_list = parents_result.stdout.split()[1:]  # first token is fix_sha
+    if parents_result.returncode != 0 or parent_list != [parent_sha]:
+        errors.append(
+            f"  parent check FAILED: fix_sha {fix_sha[:12]} has parents "
+            f"{[p[:12] for p in parent_list] or 'unknown'}, expected sole "
+            f"parent {parent_sha[:12]}"
         )
         return False, errors
 
@@ -214,73 +248,88 @@ def _fetch_bug(bug: dict, dest_dir: Path) -> tuple[bool, list[str]]:
             )
             checksum_ok = False
 
-    # Verification 2: diff round-trip
-    # Apply fix.diff to a copy of the parent files and compare with fix_sha content
+    # Verification 2: diff round-trip.
+    # An empty diff restricted to file_paths means the pinned commit did not
+    # change the answer-key files at all — that is a verification failure,
+    # never a skip. The fixed-state byte comparison runs unconditionally.
     diff_ok = True
-    if diff_text.strip():
-        work_dir = Path(tempfile.mkdtemp(prefix="fetch_verify_"))
-        try:
-            # Initialize minimal git repo for git apply
-            subprocess.run(
-                ["git", "init", "--quiet"],
-                cwd=str(work_dir),
-                capture_output=True,
-                check=True,
-            )
-            subprocess.run(
-                ["git", "config", "user.email", "verify@test"],
-                cwd=str(work_dir),
-                capture_output=True,
-            )
-            subprocess.run(
-                ["git", "config", "user.name", "verify"],
-                cwd=str(work_dir),
-                capture_output=True,
-            )
+    if not diff_text.strip():
+        errors.append(
+            f"  fix.diff is EMPTY: {parent_sha[:12]}..{fix_sha[:12]} does "
+            f"not change any of {file_paths}"
+        )
+        diff_ok = False
+    work_dir = Path(tempfile.mkdtemp(prefix="fetch_verify_"))
+    try:
+        # Initialize minimal git repo for git apply
+        subprocess.run(
+            ["git", "init", "--quiet"],
+            cwd=str(work_dir),
+            capture_output=True,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "verify@test"],
+            cwd=str(work_dir),
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "verify"],
+            cwd=str(work_dir),
+            capture_output=True,
+        )
 
-            # Copy parent files to work dir
-            for fp in file_paths:
-                out = work_dir / fp
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_bytes(parent_contents[fp])
+        # Copy parent files to work dir
+        for fp in file_paths:
+            out = work_dir / fp
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(parent_contents[fp])
 
-            # Stage them
-            subprocess.run(
-                ["git", "add", "-A"],
-                cwd=str(work_dir),
-                capture_output=True,
-            )
-            subprocess.run(
-                ["git", "commit", "-m", "parent state", "--allow-empty"],
-                cwd=str(work_dir),
-                capture_output=True,
-            )
+        # Stage them
+        subprocess.run(
+            ["git", "add", "-A"],
+            cwd=str(work_dir),
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "parent state", "--allow-empty"],
+            cwd=str(work_dir),
+            capture_output=True,
+        )
 
-            # Apply the diff
+        # Apply the diff (a no-op for an empty diff, already a failure above)
+        if diff_text.strip():
             applied = _apply_diff(work_dir, diff_text)
             if not applied:
-                errors.append("  diff does not apply cleanly to parent-state files")
+                errors.append(
+                    "  diff does not apply cleanly to parent-state files"
+                )
                 diff_ok = False
-            else:
-                # Compare each file with fix_sha content
-                for fp in file_paths:
-                    applied_content = (work_dir / fp).read_bytes()
-                    try:
-                        expected = _get_file_at(repo_cache, fix_sha, fp)
-                    except RuntimeError as exc:
-                        errors.append(
-                            f"  could not fetch {fp} at fix_sha for round-trip: {exc}"
-                        )
-                        diff_ok = False
-                        continue
-                    if applied_content != expected:
-                        errors.append(
-                            f"  diff round-trip FAILED for {fp}: "
-                            f"applied content does not match fix_sha content"
-                        )
-                        diff_ok = False
-        finally:
-            shutil.rmtree(work_dir, ignore_errors=True)
+        else:
+            applied = True  # nothing to apply; comparison below still runs
+
+        # Fixed-state byte comparison, run UNCONDITIONALLY: the applied
+        # (or unchanged, for an empty diff) content must equal the file
+        # content at fix_sha.
+        if applied:
+            for fp in file_paths:
+                applied_content = (work_dir / fp).read_bytes()
+                try:
+                    expected = _get_file_at(repo_cache, fix_sha, fp)
+                except RuntimeError as exc:
+                    errors.append(
+                        f"  could not fetch {fp} at fix_sha for round-trip: {exc}"
+                    )
+                    diff_ok = False
+                    continue
+                if applied_content != expected:
+                    errors.append(
+                        f"  diff round-trip FAILED for {fp}: "
+                        f"applied content does not match fix_sha content"
+                    )
+                    diff_ok = False
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     success = checksum_ok and diff_ok
     return success, errors
