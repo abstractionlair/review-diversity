@@ -1,0 +1,296 @@
+<<<FILE: task.md>>>
+# Task: Compare version strings
+
+Implement the following function in `solution.py`:
+
+```python
+def compare_versions(left: str, right: str) -> int:
+    ...
+```
+
+Return `-1` if `left` has lower precedence than `right`, `1` if `left` has higher precedence than `right`, and `0` if they have equal precedence.
+
+## Version format
+
+A version string has this shape:
+
+```text
+CORE[-PRERELEASE][+BUILD]
+```
+
+- `CORE` is required.
+- `PRERELEASE` is optional and follows a single `-`.
+- `BUILD` metadata is optional and follows a single `+`.
+- If both prerelease and build metadata are present, the `-PRERELEASE` part must come before the `+BUILD` part.
+
+### CORE
+
+- `CORE` is one or more dot-separated numeric identifiers.
+- A numeric identifier contains only decimal digits `0` through `9`.
+- Identifiers must not be empty.
+- Leading zeroes are allowed.
+- Examples of valid cores: `"1"`, `"1.0"`, `"01.002.3"`.
+
+### PRERELEASE
+
+- `PRERELEASE` is one or more dot-separated identifiers.
+- Identifiers must not be empty.
+- Each identifier may contain only ASCII letters, decimal digits, or hyphens: `A-Z`, `a-z`, `0-9`, `-`.
+- An identifier made entirely of digits is treated as numeric for comparison.
+- Leading zeroes in numeric prerelease identifiers are allowed.
+- Examples of valid prerelease parts: `"alpha"`, `"alpha.1"`, `"rc-1.02"`.
+
+### BUILD metadata
+
+- `BUILD` is one or more dot-separated identifiers.
+- Identifiers must not be empty.
+- Each identifier may contain only ASCII letters, decimal digits, or hyphens: `A-Z`, `a-z`, `0-9`, `-`.
+- Build metadata is ignored for precedence comparison.
+- Examples of valid build parts: `"001"`, `"exp.sha-5114f85"`.
+
+## Comparison rules
+
+1. Compare `CORE` identifiers from left to right as integers.
+2. If one core has fewer identifiers, treat missing trailing core identifiers as `0`.
+   - For example, `"1"`, `"1.0"`, and `"1.0.0"` are equal.
+3. If the cores differ, the version with the larger differing core integer has higher precedence.
+4. If the cores are equal:
+   - A version without a prerelease has higher precedence than the same core with a prerelease.
+   - If neither version has a prerelease, they are equal, ignoring build metadata.
+   - If both have prereleases, compare prerelease identifiers from left to right:
+     - Two numeric identifiers compare as integers.
+     - A numeric identifier has lower precedence than a non-numeric identifier.
+     - Two non-numeric identifiers compare lexicographically by normal Python string ordering.
+     - If all compared prerelease identifiers are equal but one prerelease has fewer identifiers, the shorter prerelease has lower precedence.
+5. Build metadata never affects the returned result.
+
+## Error behavior
+
+- If either argument is not a `str`, raise `TypeError`.
+- If either argument is not a valid version string according to the format above, raise `ValueError`.
+- Invalid examples include:
+  - the empty string
+  - empty core identifiers such as `"1..0"` or `".1"`
+  - an empty prerelease such as `"1.0-"`
+  - empty prerelease identifiers such as `"1.0-alpha..1"`
+  - an empty build part such as `"1.0+"`
+  - empty build identifiers such as `"1.0+build..1"`
+  - core identifiers containing non-digits such as `"1.a"`
+  - prerelease or build identifiers containing characters outside ASCII letters, digits, and hyphens
+  - multiple `+` separators
+  - a `-` separator that appears after `+`
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import compare_versions
+
+
+def test_missing_trailing_core_zeroes_are_equal():
+    assert compare_versions("1", "1.0.0") == 0
+    assert compare_versions("01.002", "1.2.0") == 0
+
+
+def test_core_identifiers_compare_numerically_not_lexicographically():
+    assert compare_versions("1.10", "1.2.99") == 1
+
+
+def test_nonzero_trailing_core_identifier_affects_order():
+    assert compare_versions("1.0.1", "1") == 1
+
+
+def test_build_metadata_is_ignored_for_release_versions():
+    assert compare_versions("2.3.4+build.1", "2.3.4+other-999") == 0
+
+
+def test_release_has_higher_precedence_than_prerelease_with_same_core():
+    assert compare_versions("1.0.0", "1.0.0-rc.1") == 1
+
+
+def test_numeric_prerelease_identifiers_compare_as_integers():
+    assert compare_versions("1.0.0-alpha.10", "1.0.0-alpha.2") == 1
+
+
+def test_numeric_prerelease_identifier_is_lower_than_nonnumeric():
+    assert compare_versions("1.0.0-1", "1.0.0-alpha") == -1
+
+
+def test_shorter_prerelease_is_lower_when_prefix_matches():
+    assert compare_versions("1.0.0-alpha", "1.0.0-alpha.1") == -1
+
+
+def test_nonnumeric_prerelease_identifiers_compare_lexicographically():
+    assert compare_versions("1.0.0-beta", "1.0.0-alpha") == 1
+
+
+def test_build_metadata_is_ignored_for_prerelease_versions():
+    assert compare_versions("1.0.0-alpha+001", "1.0.0-alpha+exp.sha-5114f85") == 0
+
+
+def test_invalid_version_strings_raise_value_error():
+    invalid_versions = [
+        "",
+        "1..0",
+        ".1",
+        "1.0-",
+        "1.0-alpha..1",
+        "1.0+",
+        "1.0+build..1",
+        "1.a",
+        "1.0-alpha_1",
+        "1.0+build/meta",
+        "1.0+build+other",
+        "1.0+build-rc",
+    ]
+    for bad in invalid_versions:
+        with pytest.raises(ValueError):
+            compare_versions(bad, "1.0.0")
+
+
+def test_non_string_arguments_raise_type_error():
+    with pytest.raises(TypeError):
+        compare_versions(1, "1.0.0")
+    with pytest.raises(TypeError):
+        compare_versions("1.0.0", None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["compare_versions"]
+
+_ALLOWED_IDENTIFIER_CHARS = set(
+    "abcdefghijklmnopqrstuvwxyz"
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "0123456789"
+    "-"
+)
+
+
+def compare_versions(left: str, right: str) -> int:
+    if not isinstance(left, str) or not isinstance(right, str):
+        raise TypeError("both arguments must be strings")
+
+    left_parsed = _parse_version(left)
+    right_parsed = _parse_version(right)
+
+    core_cmp = _compare_core(left_parsed["core"], right_parsed["core"])
+    if core_cmp != 0:
+        return core_cmp
+
+    return _compare_prerelease(left_parsed["prerelease"], right_parsed["prerelease"])
+
+
+def _parse_version(version: str) -> dict:
+    if version == "":
+        raise ValueError("version string must not be empty")
+
+    if version.count("+") > 1:
+        raise ValueError("version string must contain at most one '+' separator")
+
+    if "+" in version:
+        before_build, build = version.split("+", 1)
+        if build == "":
+            raise ValueError("build metadata must not be empty")
+        _validate_identifier_list(build, "build metadata")
+    else:
+        before_build = version
+
+    if "-" in before_build:
+        core_text, prerelease_text = before_build.split("-", 1)
+        if prerelease_text == "":
+            raise ValueError("prerelease must not be empty")
+        prerelease = _parse_prerelease(prerelease_text)
+    else:
+        core_text = before_build
+        prerelease = None
+
+    core = _parse_core(core_text)
+    return {"core": core, "prerelease": prerelease}
+
+
+def _parse_core(core_text: str) -> list[int]:
+    if core_text == "":
+        raise ValueError("core must not be empty")
+
+    parts = core_text.split(".")
+    if any(part == "" for part in parts):
+        raise ValueError("core identifiers must not be empty")
+
+    core = []
+    for part in parts:
+        if not part.isdigit():
+            raise ValueError("core identifiers must contain only digits")
+        core.append(int(part))
+    return core
+
+
+def _parse_prerelease(prerelease_text: str) -> list[tuple[bool, int | str]]:
+    _validate_identifier_list(prerelease_text, "prerelease")
+    parsed = []
+    for identifier in prerelease_text.split("."):
+        if identifier.isdigit():
+            parsed.append((True, int(identifier)))
+        else:
+            parsed.append((False, identifier))
+    return parsed
+
+
+def _validate_identifier_list(text: str, name: str) -> None:
+    parts = text.split(".")
+    if any(part == "" for part in parts):
+        raise ValueError(f"{name} identifiers must not be empty")
+
+    for part in parts:
+        if any(char not in _ALLOWED_IDENTIFIER_CHARS for char in part):
+            raise ValueError(f"{name} identifiers contain an invalid character")
+
+
+def _compare_core(left: list[int], right: list[int]) -> int:
+    max_length = max(len(left), len(right))
+    for index in range(max_length):
+        left_value = left[index] if index < len(left) else 0
+        right_value = right[index] if index < len(right) else 0
+        if left_value < right_value:
+            return -1
+        if left_value > right_value:
+            return 1
+    return 0
+
+
+def _compare_prerelease(
+    left: list[tuple[bool, int | str]] | None,
+    right: list[tuple[bool, int | str]] | None,
+) -> int:
+    if left is None and right is None:
+        return 0
+    if left is None:
+        return 1
+    if right is None:
+        return -1
+
+    shared_length = min(len(left), len(right))
+    for index in range(shared_length):
+        left_is_numeric, left_value = left[index]
+        right_is_numeric, right_value = right[index]
+
+        if left_is_numeric and right_is_numeric:
+            if left_value < right_value:
+                return -1
+            if left_value > right_value:
+                return 1
+        elif left_is_numeric and not right_is_numeric:
+            return -1
+        elif not left_is_numeric and right_is_numeric:
+            return 1
+        else:
+            if left_value < right_value:
+                return -1
+            if left_value > right_value:
+                return 1
+
+    if len(left) < len(right):
+        return -1
+    if len(left) > len(right):
+        return 1
+    return 0
+<<<END FILE>>>

@@ -1,0 +1,178 @@
+<<<FILE: task.md>>>
+# Task: Business day date offset
+
+Implement a function that moves forward or backward by a number of business days, optionally accounting for holidays.
+
+## Required signature
+
+```python
+import datetime
+from collections.abc import Iterable
+
+def business_day_offset(
+    start: datetime.date,
+    offset: int,
+    holidays: Iterable[datetime.date] | None = None,
+) -> datetime.date:
+    ...
+```
+
+## Behavioral requirements
+
+- A business day is any Monday through Friday date that is not present in `holidays`.
+- Saturdays and Sundays are never business days.
+- `holidays` may be `None`, meaning there are no holidays.
+- If `holidays` contains duplicate dates, duplicates must have no additional effect.
+- For nonzero offsets, counting starts with the calendar day after `start` when moving forward, or the calendar day before `start` when moving backward.
+  - Example: with no holidays, offset `1` from a Friday returns the following Monday.
+  - Example: with no holidays, offset `-1` from a Monday returns the previous Friday.
+- If `offset > 0`, return the date that is exactly `offset` business days after `start`.
+- If `offset < 0`, return the date that is exactly `abs(offset)` business days before `start`.
+- If `offset == 0`:
+  - Return `start` itself if it is a business day.
+  - Otherwise, roll forward to the next business day after `start`.
+- If `start` itself is a weekend or holiday and `offset` is nonzero, it is not counted; movement still begins from the adjacent calendar day in the direction of travel.
+- Holidays must be skipped in both forward and backward movement.
+- A holiday that falls on a weekend does not make any extra day a holiday.
+
+## Error behavior
+
+Raise `TypeError` in each of the following cases:
+
+- `start` is not a `datetime.date`.
+- `start` is a `datetime.datetime`; datetimes must not be accepted as dates.
+- `offset` is not an `int`.
+- `offset` is a `bool`; booleans must not be accepted as integer offsets.
+- `holidays` is not `None` and is not iterable.
+- Any item in `holidays` is not a `datetime.date`.
+- Any item in `holidays` is a `datetime.datetime`; datetimes must not be accepted as holiday dates.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+from datetime import date, datetime
+
+import pytest
+
+from solution import business_day_offset
+
+
+def test_zero_offset_on_business_day_returns_start():
+    assert business_day_offset(date(2024, 1, 3), 0) == date(2024, 1, 3)
+
+
+def test_zero_offset_rolls_forward_over_weekend_and_holiday():
+    holidays = {date(2024, 1, 8)}
+    assert business_day_offset(date(2024, 1, 6), 0, holidays) == date(2024, 1, 9)
+
+
+def test_positive_offset_skips_weekend():
+    assert business_day_offset(date(2024, 1, 5), 1) == date(2024, 1, 8)
+
+
+def test_positive_offset_skips_holiday():
+    holidays = {date(2024, 7, 4)}
+    assert business_day_offset(date(2024, 7, 3), 1, holidays) == date(2024, 7, 5)
+
+
+def test_positive_offset_counts_multiple_business_days():
+    assert business_day_offset(date(2024, 1, 4), 3) == date(2024, 1, 9)
+
+
+def test_negative_offset_skips_weekend():
+    assert business_day_offset(date(2024, 1, 8), -1) == date(2024, 1, 5)
+
+
+def test_negative_offset_skips_holiday():
+    holidays = {date(2024, 7, 4)}
+    assert business_day_offset(date(2024, 7, 5), -1, holidays) == date(2024, 7, 3)
+
+
+def test_positive_offset_from_weekend_starts_after_start():
+    assert business_day_offset(date(2024, 1, 6), 1) == date(2024, 1, 8)
+
+
+def test_negative_offset_from_weekend_starts_before_start():
+    assert business_day_offset(date(2024, 1, 7), -1) == date(2024, 1, 5)
+
+
+def test_duplicate_holidays_have_no_additional_effect():
+    holidays = [date(2024, 1, 8), date(2024, 1, 8)]
+    assert business_day_offset(date(2024, 1, 5), 1, holidays) == date(2024, 1, 9)
+
+
+def test_invalid_start_values_raise_type_error():
+    invalid_starts = ["2024-01-05", datetime(2024, 1, 5, 12, 30)]
+    for invalid_start in invalid_starts:
+        with pytest.raises(TypeError):
+            business_day_offset(invalid_start, 1)
+
+
+def test_invalid_offset_values_raise_type_error():
+    invalid_offsets = [1.5, "1", True]
+    for invalid_offset in invalid_offsets:
+        with pytest.raises(TypeError):
+            business_day_offset(date(2024, 1, 5), invalid_offset)
+
+
+def test_non_iterable_holidays_raise_type_error():
+    with pytest.raises(TypeError):
+        business_day_offset(date(2024, 1, 5), 1, object())
+
+
+def test_invalid_holiday_items_raise_type_error():
+    invalid_holiday_sets = [
+        ["2024-01-08"],
+        [datetime(2024, 1, 8, 9, 0)],
+    ]
+    for invalid_holidays in invalid_holiday_sets:
+        with pytest.raises(TypeError):
+            business_day_offset(date(2024, 1, 5), 1, invalid_holidays)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def business_day_offset(start, offset, holidays=None):
+    from datetime import date, datetime, timedelta
+
+    def is_plain_date(value):
+        return isinstance(value, date) and not isinstance(value, datetime)
+
+    if not is_plain_date(start):
+        raise TypeError("start must be a datetime.date, not a datetime.datetime")
+
+    if not isinstance(offset, int) or isinstance(offset, bool):
+        raise TypeError("offset must be an int, not a bool")
+
+    holiday_set = set()
+    if holidays is not None:
+        try:
+            holiday_iterator = iter(holidays)
+        except TypeError:
+            raise TypeError("holidays must be None or an iterable of dates") from None
+
+        for holiday in holiday_iterator:
+            if not is_plain_date(holiday):
+                raise TypeError("each holiday must be a datetime.date, not a datetime.datetime")
+            holiday_set.add(holiday)
+
+    one_day = timedelta(days=1)
+
+    def is_business_day(day):
+        return day.weekday() < 5 and day not in holiday_set
+
+    if offset == 0:
+        current = start
+        while not is_business_day(current):
+            current += one_day
+        return current
+
+    step = one_day if offset > 0 else -one_day
+    remaining = abs(offset)
+    current = start
+
+    while remaining:
+        current += step
+        if is_business_day(current):
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

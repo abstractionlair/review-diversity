@@ -1,0 +1,7 @@
+{
+  "task_id": "t2-claude-sonnet-4.6",
+  "rejected_at": "2026-06-11T23:58:45Z",
+  "reason": "gate2_fail: suite failed against reference (Error: Unexpected token ...\nFAILED tests/test_task.py::test_single_integer - ValueError: Unexpected token...\nFAILED tests/test_task.py::test_single_negative - ValueError: Unexpected toke...\nFAILED tests/test_task.py::test_return_type_is_float - ValueError: Unexpected...\n24 failed, 7 passed in 0.15s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

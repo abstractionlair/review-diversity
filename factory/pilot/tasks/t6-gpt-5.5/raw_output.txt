@@ -1,0 +1,221 @@
+<<<FILE: task.md>>>
+# Task: Evaluate a small integer arithmetic expression
+
+Implement the following function in Python:
+
+```python
+def evaluate_expression(expression: str) -> int:
+    ...
+```
+
+The function must parse and evaluate an arithmetic expression and return its integer result.
+
+## Supported language
+
+Expressions may contain only:
+
+- ASCII decimal integer literals: `0` through `9`, one or more digits
+- Binary operators: `+`, `-`, `*`
+- Unary operators: `+`, `-`
+- Parentheses: `(` and `)`
+- Whitespace
+
+Operator precedence, from highest to lowest:
+
+1. Parenthesized expressions
+2. Unary `+` and unary `-`
+3. Multiplication `*`
+4. Addition `+` and subtraction `-`
+
+Binary operators of the same precedence are evaluated left-to-right.
+
+## Behavioral requirements
+
+- Return type must be `int`.
+- Multi-digit integer literals must be supported.
+- Integer literals may have leading zeroes; for example, `0012` has value `12`.
+- Whitespace may appear before or after any token, including between a unary sign and the value it applies to.
+- Whitespace may not split one integer literal into another valid integer literal; for example, `2 3` is invalid, not `23`.
+- Parentheses may override precedence.
+- Parentheses may be nested.
+- Unary `+` and unary `-` may appear:
+  - at the beginning of an expression,
+  - after a binary operator,
+  - before a parenthesized expression,
+  - repeatedly, such as `--4` or `---(1 + 2)`.
+- An empty string or a string containing only whitespace is invalid.
+- If `expression` is not a `str`, raise `TypeError`.
+- For any syntactically invalid expression, raise `ValueError`.
+- Syntactically invalid expressions include, but are not limited to:
+  - unsupported characters such as letters or `/`,
+  - missing operands, such as `1 +`, `* 2`, or `1 + * 2`,
+  - empty parentheses, such as `()`,
+  - mismatched parentheses,
+  - extra tokens after a complete expression,
+  - implicit multiplication or adjacent primary expressions, such as `2(3 + 4)`, `(1 + 2)(3 + 4)`, or `2 3`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import evaluate_expression
+
+
+def test_multiplication_has_higher_precedence_than_addition_and_subtraction():
+    assert evaluate_expression("2 + 3 * 4 - 5") == 9
+
+
+def test_parentheses_override_operator_precedence():
+    assert evaluate_expression("(2 + 3) * (4 - 1)") == 15
+
+
+def test_nested_parentheses_are_supported():
+    assert evaluate_expression("((2 + (3 * (4 + 1))))") == 17
+
+
+def test_whitespace_multidigit_numbers_and_leading_zeroes_are_supported():
+    assert evaluate_expression("  0012 + 34 * 2  ") == 80
+
+
+def test_binary_addition_and_subtraction_are_left_associative():
+    assert evaluate_expression("20 - 5 - 3 + 1") == 13
+
+
+def test_unary_signs_work_at_start_and_after_binary_operators():
+    assert evaluate_expression("-2 * 3 + +4") == -2
+
+
+def test_repeated_unary_signs_apply_to_parenthesized_expressions():
+    assert evaluate_expression("- (2 + 3) * -- 4") == -20
+
+
+@pytest.mark.parametrize("expr", ["", "   \t\n"])
+def test_empty_or_whitespace_only_expression_raises_value_error(expr):
+    with pytest.raises(ValueError):
+        evaluate_expression(expr)
+
+
+@pytest.mark.parametrize("expr", [None, 123])
+def test_non_string_expression_raises_type_error(expr):
+    with pytest.raises(TypeError):
+        evaluate_expression(expr)
+
+
+@pytest.mark.parametrize("expr", ["2 + a", "4 / 2"])
+def test_unsupported_characters_raise_value_error(expr):
+    with pytest.raises(ValueError):
+        evaluate_expression(expr)
+
+
+@pytest.mark.parametrize("expr", ["(1 + 2", "1 + 2)", "((3)"])
+def test_mismatched_parentheses_raise_value_error(expr):
+    with pytest.raises(ValueError):
+        evaluate_expression(expr)
+
+
+@pytest.mark.parametrize("expr", ["1 +", "* 2", "1 + * 2", "()"])
+def test_missing_operands_and_empty_parentheses_raise_value_error(expr):
+    with pytest.raises(ValueError):
+        evaluate_expression(expr)
+
+
+@pytest.mark.parametrize("expr", ["2(3 + 4)", "(1 + 2)(3 + 4)", "2 3"])
+def test_implicit_multiplication_and_adjacent_primary_expressions_are_invalid(expr):
+    with pytest.raises(ValueError):
+        evaluate_expression(expr)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def evaluate_expression(expression: str) -> int:
+    if not isinstance(expression, str):
+        raise TypeError("expression must be a str")
+
+    text = expression
+    length = len(text)
+    pos = 0
+
+    def skip_whitespace() -> None:
+        nonlocal pos
+        while pos < length and text[pos].isspace():
+            pos += 1
+
+    def parse_expression() -> int:
+        nonlocal pos
+        value = parse_term()
+
+        while True:
+            skip_whitespace()
+            if pos < length and text[pos] in "+-":
+                operator = text[pos]
+                pos += 1
+                rhs = parse_term()
+                if operator == "+":
+                    value += rhs
+                else:
+                    value -= rhs
+            else:
+                return value
+
+    def parse_term() -> int:
+        nonlocal pos
+        value = parse_factor()
+
+        while True:
+            skip_whitespace()
+            if pos < length and text[pos] == "*":
+                pos += 1
+                value *= parse_factor()
+            else:
+                return value
+
+    def parse_factor() -> int:
+        nonlocal pos
+        skip_whitespace()
+
+        sign = 1
+        while pos < length and text[pos] in "+-":
+            if text[pos] == "-":
+                sign *= -1
+            pos += 1
+            skip_whitespace()
+
+        return sign * parse_primary()
+
+    def parse_primary() -> int:
+        nonlocal pos
+        skip_whitespace()
+
+        if pos >= length:
+            raise ValueError("expected integer or '('")
+
+        char = text[pos]
+
+        if "0" <= char <= "9":
+            start = pos
+            while pos < length and "0" <= text[pos] <= "9":
+                pos += 1
+            return int(text[start:pos])
+
+        if char == "(":
+            pos += 1
+            value = parse_expression()
+            skip_whitespace()
+            if pos >= length or text[pos] != ")":
+                raise ValueError("missing closing parenthesis")
+            pos += 1
+            return value
+
+        raise ValueError("expected integer or '('")
+
+    skip_whitespace()
+    if pos >= length:
+        raise ValueError("expression is empty")
+
+    result = parse_expression()
+    skip_whitespace()
+
+    if pos != length:
+        raise ValueError("unexpected token after complete expression")
+
+    return result
+<<<END FILE>>>

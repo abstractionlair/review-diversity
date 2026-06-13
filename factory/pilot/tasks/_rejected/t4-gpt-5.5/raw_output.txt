@@ -1,0 +1,188 @@
+<<<FILE: task.md>>>
+# Task: Split a single delimited record with CSV-style quoting
+
+Implement the following function in `solution.py`:
+
+```python
+def split_record(line: str, delimiter: str = ",") -> list[str]:
+    ...
+```
+
+The function parses one record string into fields, using a one-character delimiter and CSV-style double-quote escaping.
+
+## Behavioral requirements
+
+- `line` must be a `str`.
+  - If `line` is not a `str`, raise `TypeError`.
+- `delimiter` must be a `str`.
+  - If `delimiter` is not a `str`, raise `TypeError`.
+- `delimiter` must be exactly one character long.
+  - If it is empty or longer than one character, raise `ValueError`.
+- `delimiter` must not be a double quote (`"`), newline (`"\n"`), or carriage return (`"\r"`).
+  - If it is any of those characters, raise `ValueError`.
+- `line` represents exactly one record and must not contain newline (`"\n"`) or carriage return (`"\r"`) characters.
+  - If either appears anywhere in `line`, raise `ValueError`.
+
+Parsing rules:
+
+- Fields are separated by the delimiter.
+- An empty input string represents one empty field and must return `[""]`.
+- Consecutive delimiters represent empty fields between them.
+- A delimiter at the end of the line represents a final empty field.
+- Whitespace is ordinary data and must not be stripped or ignored.
+- A field is quoted only if its first character is a double quote (`"`).
+- In a quoted field:
+  - The opening quote is not part of the returned field value.
+  - The field continues until a closing unescaped double quote.
+  - A doubled quote sequence (`""`) represents one literal double quote in the returned field value.
+  - Delimiters inside the quoted field are literal data, not separators.
+  - Quoted fields may be empty.
+- After a quoted field closes, the next character must be either the delimiter or the end of the line.
+  - Any other character, including whitespace, after the closing quote is invalid and must raise `ValueError`.
+- In an unquoted field:
+  - Characters are read until the delimiter or end of line.
+  - A double quote character is not allowed anywhere in an unquoted field and must raise `ValueError`.
+- If a quoted field is opened but no closing quote is found, raise `ValueError`.
+
+The function must return a `list[str]` containing the parsed field values.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import split_record
+
+
+def test_splits_basic_unquoted_fields():
+    assert split_record("alpha,beta,gamma") == ["alpha", "beta", "gamma"]
+
+
+def test_empty_line_is_one_empty_field():
+    assert split_record("") == [""]
+
+
+def test_consecutive_and_trailing_delimiters_create_empty_fields():
+    assert split_record("a,,b,") == ["a", "", "b", ""]
+
+
+def test_quoted_field_may_contain_delimiter():
+    assert split_record('"last, first",age') == ["last, first", "age"]
+
+
+def test_doubled_quotes_inside_quoted_field_become_literal_quote():
+    assert split_record('"He said ""hi""",ok') == ['He said "hi"', "ok"]
+
+
+def test_empty_quoted_field_and_whitespace_are_preserved():
+    assert split_record('"","  x "') == ["", "  x "]
+
+
+def test_custom_delimiter_is_supported():
+    assert split_record('a;"b;c";', delimiter=";") == ["a", "b;c", ""]
+
+
+def test_quote_inside_unquoted_field_is_invalid():
+    with pytest.raises(ValueError):
+        split_record('ab"cd,ef')
+
+
+def test_unterminated_quoted_field_is_invalid():
+    with pytest.raises(ValueError):
+        split_record('"alpha,beta')
+
+
+def test_character_after_closing_quote_before_delimiter_is_invalid():
+    with pytest.raises(ValueError):
+        split_record('"alpha" beta,gamma')
+
+
+def test_invalid_delimiter_values_raise_value_error():
+    for bad_delimiter in ("", "::", '"', "\n", "\r"):
+        with pytest.raises(ValueError):
+            split_record("a,b", delimiter=bad_delimiter)
+
+
+def test_invalid_input_types_raise_type_error():
+    with pytest.raises(TypeError):
+        split_record(123)
+
+    with pytest.raises(TypeError):
+        split_record("a,b", delimiter=5)
+
+
+def test_newline_or_carriage_return_in_line_is_invalid():
+    for bad_line in ("a\nb", "a\rb"):
+        with pytest.raises(ValueError):
+            split_record(bad_line)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["split_record"]
+
+
+def split_record(line: str, delimiter: str = ",") -> list[str]:
+    if not isinstance(line, str):
+        raise TypeError("line must be a str")
+    if not isinstance(delimiter, str):
+        raise TypeError("delimiter must be a str")
+    if len(delimiter) != 1:
+        raise ValueError("delimiter must be exactly one character")
+    if delimiter in {'"', "\n", "\r"}:
+        raise ValueError("delimiter must not be quote, newline, or carriage return")
+    if "\n" in line or "\r" in line:
+        raise ValueError("line must not contain newline or carriage return")
+
+    fields: list[str] = []
+    i = 0
+    n = len(line)
+
+    while True:
+        if i == n:
+            fields.append("")
+            break
+
+        if line[i] == '"':
+            i += 1
+            chars: list[str] = []
+
+            while i < n:
+                char = line[i]
+
+                if char == '"':
+                    if i + 1 < n and line[i + 1] == '"':
+                        chars.append('"')
+                        i += 2
+                    else:
+                        i += 1
+                        break
+                else:
+                    chars.append(char)
+                    i += 1
+            else:
+                raise ValueError("unterminated quoted field")
+
+            if i == n:
+                fields.append("".join(chars))
+                break
+
+            if line[i] != delimiter:
+                raise ValueError("unexpected character after closing quote")
+
+            fields.append("".join(chars))
+            i += 1
+            continue
+
+        chars = []
+        while i < n and line[i] != delimiter:
+            if line[i] == '"':
+                raise ValueError("quote inside unquoted field")
+            chars.append(line[i])
+            i += 1
+
+        fields.append("".join(chars))
+
+        if i == n:
+            break
+
+        i += 1
+<<<END FILE>>>

@@ -1,3 +1,8 @@
 cache/
 live/
 __pycache__/
+
+# Pilot run dirs contain per-run nested git repos (implement.py creates a
+# fresh repo per trajectory) — not committable as content. Provenance kept
+# via factory/pilot/harvest.jsonl, SUMMARY.md, and the task/_rejected bundles.
+factory/pilot/runs/
