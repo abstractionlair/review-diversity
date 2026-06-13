@@ -1,7 +1,9 @@
 # Review Diversity — Plan
 
-v1.1 — 2026-06-10 (amended after methodology review and power simulation;
-see reviews/specs/corpus-2026-06-10-gpt-5.5.md and analysis/power_sim.py)
+v1.2 — 2026-06-12 (goodness metric, collection-as-atoms + composition, and
+analysis pre-registration / anti-fishing block added; see conversation
+2026-06-12). Prior: v1.1 — 2026-06-10 (methodology review + power
+simulation; reviews/specs/corpus-2026-06-10-gpt-5.5.md, analysis/power_sim.py)
 
 ## Purpose
 
@@ -90,6 +92,19 @@ mistakes rather than planted ones. Population caveat (bugs models make on
 synthetic tasks, reviewed with the task statement available) is disclosed
 and checked via cross-arm agreement.
 
+*Status (2026-06-12):* the pilot ran and the **trajectory-harvest premise
+failed** — 23 of 24 trajectories one-shot to green (even the weak tier),
+yielding 1 bug. See `factory/pilot/SUMMARY.md`. The unexpected ore: the
+generation *rejects* (references that fail their own suites) are
+single-concern model-authored bugs with a known failing test. Open
+decision: pivot the factory to **reference-reject harvesting** (seed the
+implement loop from the buggy reference; the repair diff is the answer key)
+vs. shelve the factory arm and grow the mined arm. The pivot gains weight
+from the candidate author-reviewer hypothesis (raised 2026-06-12, framing
+not yet folded into this plan): reference-reject bugs are model-authored
+with recorded authorship — the only substrate that can test whether a
+model is worse at reviewing its own lineage's code.
+
 Two corpus risks to manage explicitly:
 
 - **Contamination.** Old public fix commits are plausibly in training data;
@@ -127,8 +142,34 @@ Crossed over the same corpus:
   strong tier (frontier Claude / GPT / Gemini). Exact roster pinned at
   harness-build time.
 
-H1 runs with the explanatory prompt at the strong tier. H2 is the 2×2 of
-prompt variant × tier. Shared cells run once and serve both analyses.
+H1 runs with the explanatory prompt at the strong tier. H2 is the **full**
+2×2 of prompt variant × tier: **every model runs both prompts.** Not
+tiered — assigning strong models only to explanatory and weak only to
+point-only would alias prompt with tier and make the interaction (the
+headline H2 test) unestimable; the strong-tier point-only cell looks
+deployment-pointless but is the counterfactual that says whether pointing
+is a weak-model remedy or a universal effect. Crossing both prompts within
+each model also pairs the prompt contrast within-model-within-bug,
+cancelling model skill on top of bug difficulty. Shared cells run once and
+serve both analyses.
+
+**Collection as atoms; panels composed in analysis.** Reviews are
+non-agentic and independent, so a k-model panel's output is just the union
+of k individual (model, bug) reviews — there is no separate "panel" to
+collect. Collect R independent samples of every (model, bug, prompt) cell
+with R ≥ the largest ensemble size k of interest; then every self-ensemble
+(k samples of one model) and every panel (k distinct models, one sample
+each) is composed post hoc by union at matched call count. R > 1 is
+required regardless: the compute-matched baseline *is* k independent
+samples of the best model, and within-model sample spread is the quantity
+that distinguishes "diversity helps" from "more samples help." Pilot
+caveat: self-ensemble independence requires real sampling diversity
+(temperature > 0, no response caching, no deterministic provider routing);
+if a model's R samples are near-identical the self-ensemble is spuriously
+weak and the diversity bonus is inflated — measure within-model sample
+diversity before trusting any H1 number. Composability holds *because*
+reviews are independent; adding a live synthesis/debate step would break it
+and force panels to be run rather than composed.
 
 ## Scoring
 
@@ -142,12 +183,34 @@ prompt variant × tier. Shared cells run once and serve both analyses.
 - **Scoring is programmatic** against the answer key: a pointed location
   is a hit if it overlaps (or lands within a few lines of) a curated bug
   span (mined arm) or the harvested fix's span (factory arm). No judge.
+- **Goodness metric (decided 2026-06-12).** The primary endpoint for both
+  hypotheses is **real bugs detected** (recall against the answer key).
+  False discovery rate, FDR = FP/(FP+TP) over pointed locations, is
+  reported alongside as a **guardrail** — not traded continuously against
+  recall. Recall dominates: no realistic number of false pointers
+  outweighs a real bug found (a deliberate lexical preference, valid
+  because FDR is bounded in [0,1] and no real procedure approaches FDR≈1).
+  FDR's job is to (a) break the near-never exact-recall tie and (b) bound
+  the regime in which the recall-dominant reading is taken at face value.
+  Pre-declare that sane regime (flag any condition whose FDR approaches 1 —
+  more noise than signal) so the implicit "no procedure spews astronomical
+  false positives" assumption is explicit and falsifiable. (This replaces
+  the earlier H2 recall-vs-precision two-version split, which is dropped.)
 - **Novel pointers** (locations outside any answer-key span) are not
-  auto-scored as false positives — the answer key only knows about the
-  curated bug. Adjudication policy is an open decision (full blinded human
-  adjudication vs. capped claims + exploratory precision framing); until
-  it's made, precision is provisionally an exploratory metric. Confirmed
-  -real novel findings are reported separately either way.
+  auto-scored as false positives — the answer key only knows the curated
+  bug. Because FDR is a guardrail, not a co-primary metric, it needs only a
+  **sampled** estimate: adjudicate a random sample of out-of-key pointers
+  per condition and estimate FDR with a CI, rather than a full census.
+  (This resolves the previously-deferred adjudication decision; the
+  recall-primary metric makes full blinded census unnecessary, materially
+  lowering the human cost.) Confirmed-real novel findings are reported
+  separately.
+- **H2 promiscuity confound — why FDR is load-bearing for H2.** The obvious
+  null for "point-only raises recall" is "point-only makes the model flag
+  more," raising recall by sheer volume. Recall alone cannot separate
+  better perception from greater promiscuity; recall held against a
+  roughly-flat FDR can. So every H2 recall claim is reported with its
+  paired FDR.
 
 ## Analysis
 
@@ -172,12 +235,64 @@ Pre-registered claim structure (from the power simulation,
 - H1 descriptives: union-recall curves (recall vs. number of reviews
   pooled) for diverse panel vs. self-ensemble; overlap matrix showing
   which models contribute unique catches.
-- H2 descriptives: per-bug paired recall (and provisionally-exploratory
-  precision), point-only vs. explanatory, within each tier; cross-arm
-  agreement check between mined and factory corpora.
+- H2 descriptives: per-bug paired recall with its paired FDR guardrail,
+  point-only vs. explanatory, within each tier; cross-arm agreement check
+  between mined and factory corpora.
 - Contamination sensitivity: recency analysis over commit dates, repo
   popularity, and model release dates; factory-arm bugs are the
   contamination-free comparison set.
+
+### Pre-registration: estimands, permutation test, and composition multiplicity
+
+Panels are composed post hoc from collected atoms (see Conditions), so the
+space of formable panels is combinatorial — and reporting the best-looking
+composition would be fishing (a max over a large, correlated comparison set
+is biased upward and almost surely "finds" a diversity bonus by chance).
+The defense is to pre-register estimands and tests *before* collection (the
+design blog post, published first, is the timestamped pre-registration
+vehicle) and to define the science-question estimand as an **expectation
+over compositions, never a maximum**:
+
+- **H1 confirmatory estimand.** The composition-averaged union-recall gap
+  at matched k: mean over k-model panels minus mean over k-sample
+  self-ensembles, at each k, averaging over both model composition and
+  sample draw (Monte-Carlo the C(M,k) space when enumeration is
+  impractical). One pre-declared object per k; nothing to select, so no
+  fishing surface.
+- **H1 test.** A permutation/randomization test of "heterogeneity beyond
+  sample count": under the null the source-model label on a pooled set of k
+  reviews is uninformative (a k-panel is exchangeable with k pooled
+  samples), so relabel and recompute the gap to build the reference
+  distribution. The composition multiplicity is absorbed into that null
+  distribution rather than corrected after the fact — the principled,
+  fishing-immune test of the H1 claim.
+- **Engineering panels, separate from the science.** Reporting specific
+  deployable rosters (the full pool; the specific cross-lineage k-panel one
+  would actually run) is legitimate *only if those compositions are named
+  in advance* — a small pre-declared set, Holm-corrected or reported with
+  honest CIs. A pre-named panel answering the engineering question is fine;
+  a hand-picked panel answering the scientific question is not.
+- **Confirmatory / exploratory wall.** Anything discovered by slicing
+  compositions post hoc (by family, tier, bug type) is exploratory,
+  labeled as such, walled off from the pre-registered claims, and feeds the
+  next round of hypotheses — not this round's conclusions. Looking is
+  permitted; reporting a discovered maximum as a pre-specified test is not.
+- **Forking paths already closed.** The "best model" in the self-ensemble
+  baseline is pre-registered from external benchmarks, not chosen on this
+  corpus; the sample-draw degree of freedom is handled by averaging over
+  draws in the estimand.
+- **The non-scalar metric survives composition-averaging — average each
+  coordinate separately.** Goodness (recall primary, FDR guardrail) is a
+  *decision rule over two estimated quantities*, not a single fused number
+  to be estimated. So composition-averaging acts on each coordinate
+  independently: estimate E[recall gap] over compositions (the confirmatory
+  object, carrying the permutation test) and E[FDR] over compositions (the
+  guardrail, reported alongside), each with its own CI. The lexical
+  preference is applied *after* estimation, to the averaged coordinates —
+  you never average the ordering itself, which would be the category error.
+  The two coordinates even live at different aggregation levels (recall is
+  per-bug → union → averaged; FDR is condition-level from sampled
+  adjudication), so they were never going to fuse into one number anyway.
 
 ## Relationship to model-collaboration-study
 
@@ -235,9 +350,15 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
   on operationally) tested as its own arm against the same corpus,
   separate from the non-agentic core. More moving parts; future scope,
   worth mentioning in the writeup.
-- Novel-pointer adjudication policy (full blinded human adjudication vs.
-  capped claims + exploratory precision) — decides the precision metric's
-  status and the collection-phase human workload.
+- ~~Novel-pointer adjudication policy~~ — resolved 2026-06-12: recall is
+  the primary endpoint, FDR a reported guardrail estimated from a *sample*
+  of out-of-key pointers (not a full census), which lowers the
+  collection-phase human cost. See Scoring.
+- Author-reviewer independence (candidate H3, raised 2026-06-12): is a
+  model worse at reviewing code from its own lineage? Distinct from H1
+  (which varies reviewer-panel composition with author fixed); only
+  testable with model-authored code of known authorship (factory arm).
+  Framing not yet folded into the hypotheses above — pending Scott's nod.
 - Contamination tightening before analysis (re-review partial on finding
   #9): record roster models' stated training cutoffs at roster-pinning
   time and pre-define the exclusion rule for possibly-known commits in
