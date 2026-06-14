@@ -1,28 +1,43 @@
 # Review Diversity — Plan
 
-v1.2 — 2026-06-12 (goodness metric, collection-as-atoms + composition, and
-analysis pre-registration / anti-fishing block added; see conversation
-2026-06-12). Prior: v1.1 — 2026-06-10 (methodology review + power
-simulation; reviews/specs/corpus-2026-06-10-gpt-5.5.md, analysis/power_sim.py)
+v1.3 — 2026-06-14 (hypotheses renumbered to match the post's order:
+H1 author-reviewer independence, H2 panel diversity, H3 point-don't-explain;
+goodness simplified to a single recall endpoint with FDR as a reported
+companion — no fused score, no lexical order, no cost parameter; see
+Scoring). Prior: v1.2 — 2026-06-12 (collection-as-atoms + composition,
+anti-fishing block); v1.1 — 2026-06-10 (methodology review + power sim).
 
 ## Purpose
 
-Gather publishable evidence for two observations from months of multi-model
+Gather publishable evidence for three observations from months of multi-model
 code review practice, and write them up as a blog post backed by a public,
-reproducible experiment repo.
+reproducible experiment repo. Numbering follows the post's narrative order
+(the project's actual chronological development).
 
-**H1 (diversity bonus).** A panel of diverse models reviewing the same code
-finds more real bugs than the same number of samples from the single best
-model. The compute-matched control is load-bearing: "more models find more
-bugs" is trivially true of more samples from anything; the claim worth
-publishing is that *heterogeneity itself* contributes beyond sample count.
+**H1 (author-reviewer independence).** A reviewer from a different lineage
+than the code's author finds more real bugs than a reviewer of the same
+lineage as the author — i.e. a model is worse at reviewing its own (or its
+family's) output. This is the project's origin claim. It is distinct from H2:
+H2 varies the reviewer-panel composition with the author held fixed; H1
+varies the author-reviewer *relationship*. **Testable only on model-authored
+code with known authorship** — the factory arm, not the OSS-mined arm (where
+the author is human and every model reviewer is trivially ≠ author). So H1
+depends entirely on the bug-generation arm succeeding.
 
-**H2 (point, don't explain).** Less-capable models perform better when asked
-only to point at suspicious locations (file:line, no justification) than when
-asked to produce a full explanatory review. Two distinct versions, both worth
-measuring: point-only raises *recall* (they see bugs they fail to articulate),
-or it raises *precision* (forced justification drags confabulated findings in
-with real ones). The precision story is the more novel claim if it holds.
+**H2 (diversity bonus).** A panel of diverse (cross-lineage) models reviewing
+the same code finds more real bugs than the same number of samples from the
+single best model. The compute-matched control is load-bearing: "more models
+find more bugs" is trivially true of more samples from anything; the claim
+worth publishing is that *heterogeneity itself* contributes beyond sample
+count.
+
+**H3 (point, don't explain).** Less-capable models find more real bugs when
+asked only to point at suspicious locations (file:line, no justification)
+than when asked to produce a full explanatory review. Conjectured mechanism:
+pointing turns review into pattern-matching, which weak models do better than
+constructing a correct causal account of the defect. The companion FDR is
+essential here — "pointing finds more bugs" must be shown against a
+non-ballooning false-discovery rate, else it is just promiscuous flagging.
 
 ## Why all-new data
 
@@ -86,11 +101,12 @@ trajectories on generated tasks: a generator model produces task + test
 suite + reference solution; an implementer works a scripted
 code–test–debug loop with a commit per iteration; the last failing state
 before green is a bug with an exact, by-construction answer key. Zero
-contamination, unbounded N (this is where the power for H1 and the H2
-interaction comes from, if the pilot passes), bugs that are real model
-mistakes rather than planted ones. Population caveat (bugs models make on
-synthetic tasks, reviewed with the task statement available) is disclosed
-and checked via cross-arm agreement.
+contamination, unbounded N (this is where the power for H2 and the H3
+interaction comes from, if the pilot passes — and the only arm where H1 is
+testable at all), bugs that are real model mistakes rather than planted
+ones. Population caveat (bugs models make on synthetic tasks, reviewed with
+the task statement available) is disclosed and checked via cross-arm
+agreement.
 
 *Status (2026-06-12):* the pilot ran and the **trajectory-harvest premise
 failed** — 23 of 24 trajectories one-shot to green (even the weak tier),
@@ -99,11 +115,11 @@ generation *rejects* (references that fail their own suites) are
 single-concern model-authored bugs with a known failing test. Open
 decision: pivot the factory to **reference-reject harvesting** (seed the
 implement loop from the buggy reference; the repair diff is the answer key)
-vs. shelve the factory arm and grow the mined arm. The pivot gains weight
-from the candidate author-reviewer hypothesis (raised 2026-06-12, framing
-not yet folded into this plan): reference-reject bugs are model-authored
-with recorded authorship — the only substrate that can test whether a
-model is worse at reviewing its own lineage's code.
+vs. shelve the factory arm and grow the mined arm. With H1 (author-reviewer
+independence) now the lead hypothesis, this is no longer optional: the
+factory is the *sole* data path for H1 (reference-reject bugs are
+model-authored with recorded authorship), so a viable pivot — or some other
+source of model-authored bugs — is required, not merely nice to have.
 
 Two corpus risks to manage explicitly:
 
@@ -121,37 +137,41 @@ Two corpus risks to manage explicitly:
 
 Crossed over the same corpus:
 
-- **Ensemble structure** (H1): cross-lineage panel of k models (distinct
+- **Author-reviewer pairing** (H1, factory arm only): the bug's author
+  model is recorded, and every reviewer is crossed against
+  same-lineage-as-author vs. different-lineage-as-author. Requires
+  model-authored bugs with known authorship, so this condition does not
+  exist on the mined arm (human author).
+- **Ensemble structure** (H2): cross-lineage panel of k models (distinct
   family trees) vs. k independent samples of the best single model, at
   matched call count. k = 3 initially. "Diversity" in practice converged
-  on *lineage* diversity; the claim is about family trees, not
-  checkpoints.
-- **Lineage gradation** (H1, candidate cell): an in-family panel (k
+  on *lineage* diversity; the claim is about family trees, not checkpoints.
+  "Best model" is pre-registered from external benchmarks before any
+  collection — never selected on this experiment's own data
+  (winner's-curse guard). Sampling parameters, seeds where supported, and
+  provider routing metadata are pinned/recorded so the self-ensemble is
+  genuinely compute-matched.
+- **Lineage gradation** (H2, candidate cell): an in-family panel (k
   distinct models from one family, e.g. three Claude variants) sits
   between self-ensemble and cross-lineage panel. Scott's speculation: a
   smaller-but-nonzero bonus, with "very small" deserving considerable
   prior weight. Include if pilot cost allows; estimation framing.
-  "Best model" is pre-registered from external benchmarks before any
-  collection — never selected on this experiment's own data (winner's-curse
-  guard). Sampling parameters, seeds where supported, and provider routing
-  metadata are pinned/recorded so the self-ensemble is genuinely
-  compute-matched.
-- **Prompt variant** (H2): point-only ("list file:line of anything that
+- **Prompt variant** (H3): point-only ("list file:line of anything that
   looks wrong; no explanations") vs. standard explanatory review.
-- **Model tier** (H2): weak tier (e.g. kimi, glm, grok-fast class) vs.
+- **Model tier** (H3): weak tier (e.g. kimi, glm, grok-fast class) vs.
   strong tier (frontier Claude / GPT / Gemini). Exact roster pinned at
   harness-build time.
 
-H1 runs with the explanatory prompt at the strong tier. H2 is the **full**
+H2 runs with the explanatory prompt at the strong tier. H3 is the **full**
 2×2 of prompt variant × tier: **every model runs both prompts.** Not
 tiered — assigning strong models only to explanatory and weak only to
 point-only would alias prompt with tier and make the interaction (the
-headline H2 test) unestimable; the strong-tier point-only cell looks
+headline H3 test) unestimable; the strong-tier point-only cell looks
 deployment-pointless but is the counterfactual that says whether pointing
 is a weak-model remedy or a universal effect. Crossing both prompts within
 each model also pairs the prompt contrast within-model-within-bug,
 cancelling model skill on top of bug difficulty. Shared cells run once and
-serve both analyses.
+serve all analyses.
 
 **Collection as atoms; panels composed in analysis.** Reviews are
 non-agentic and independent, so a k-model panel's output is just the union
@@ -167,7 +187,7 @@ caveat: self-ensemble independence requires real sampling diversity
 (temperature > 0, no response caching, no deterministic provider routing);
 if a model's R samples are near-identical the self-ensemble is spuriously
 weak and the diversity bonus is inflated — measure within-model sample
-diversity before trusting any H1 number. Composability holds *because*
+diversity before trusting any H2 number. Composability holds *because*
 reviews are independent; adding a live synthesis/debate step would break it
 and force panels to be run rather than composed.
 
@@ -183,61 +203,68 @@ and force panels to be run rather than composed.
 - **Scoring is programmatic** against the answer key: a pointed location
   is a hit if it overlaps (or lands within a few lines of) a curated bug
   span (mined arm) or the harvested fix's span (factory arm). No judge.
-- **Goodness metric (decided 2026-06-12).** The primary endpoint for both
-  hypotheses is **real bugs detected** (recall against the answer key).
-  False discovery rate, FDR = FP/(FP+TP) over pointed locations, is
-  reported alongside as a **guardrail** — not traded continuously against
-  recall. Recall dominates: no realistic number of false pointers
-  outweighs a real bug found (a deliberate lexical preference, valid
-  because FDR is bounded in [0,1] and no real procedure approaches FDR≈1).
-  FDR's job is to (a) break the near-never exact-recall tie and (b) bound
-  the regime in which the recall-dominant reading is taken at face value.
-  Pre-declare that sane regime (flag any condition whose FDR approaches 1 —
-  more noise than signal) so the implicit "no procedure spews astronomical
-  false positives" assumption is explicit and falsifiable. (This replaces
-  the earlier H2 recall-vs-precision two-version split, which is dropped.)
+- **Goodness: a primary endpoint, not a fused score (revised 2026-06-14).**
+  The single primary endpoint for all three hypotheses is **real bugs
+  detected** (recall against the answer key) — scalar, no free parameter,
+  and what every H is actually about. **FDR = FP/(FP+TP) is reported as a
+  companion, never folded into a ranking.** There is deliberately no scalar
+  goodness fusing them and no lexical order: a scalar would need a
+  false-positive cost ratio C, and C is *not ours to set* — the cost of a
+  false positive depends on the reader's workflow and tolerance, so we
+  report recall and FDR and let each reader apply their own exchange rate.
+  (This supersedes the v1.2 lexical/guardrail metric, which composition-
+  averaging made vacuous — exact ties vanish on rationals — and which still
+  smuggled in an implicit ordering.)
 - **Novel pointers** (locations outside any answer-key span) are not
   auto-scored as false positives — the answer key only knows the curated
-  bug. Because FDR is a guardrail, not a co-primary metric, it needs only a
-  **sampled** estimate: adjudicate a random sample of out-of-key pointers
-  per condition and estimate FDR with a CI, rather than a full census.
-  (This resolves the previously-deferred adjudication decision; the
-  recall-primary metric makes full blinded census unnecessary, materially
-  lowering the human cost.) Confirmed-real novel findings are reported
+  bug. FDR is estimated from a **sample** of out-of-key pointers per
+  condition (with a CI), not a full census: it is a reported companion, not
+  a tested endpoint, so a sampled estimate suffices and the human
+  adjudication cost stays low. Confirmed-real novel findings are reported
   separately.
-- **H2 promiscuity confound — why FDR is load-bearing for H2.** The obvious
-  null for "point-only raises recall" is "point-only makes the model flag
-  more," raising recall by sheer volume. Recall alone cannot separate
-  better perception from greater promiscuity; recall held against a
-  roughly-flat FDR can. So every H2 recall claim is reported with its
-  paired FDR.
+- **FDR is load-bearing for H3 (and H2) as confound control.** The obvious
+  null for "point-only finds more bugs" is "point-only makes the model flag
+  more," raising recall by sheer volume; for panels, pooling more reviewers
+  inflates pointers. Recall alone cannot separate better perception from
+  greater promiscuity — recall shown against a non-ballooning FDR can. So
+  every recall claim is reported with its paired FDR, even though FDR is
+  not itself ranked.
 
 ## Analysis
 
 Pre-registered claim structure (from the power simulation,
 `analysis/power_sim.py` — run before any collection):
 
-- **Confirmatory: H2 main effect at the weak tier** (point-only vs.
+- **Confirmatory: H3 main effect at the weak tier** (point-only vs.
   explanatory recall). Well-powered at the planned corpus size (≈0.87 at
-  N=50 for a +15pp effect).
-- **Estimation framing: H1 and the H2 interaction.** Union-level paired
-  tests are underpowered at any feasible mined-arm N (e.g., 0.16 power at
-  N=50 for a +10pp panel advantage); these are reported as estimates with
+  N=50 for a +15pp-or-larger effect; only ~0.56 at +10pp, so the
+  confirmatory threshold is declared at +15pp).
+- **Estimation framing: H2 (panel) and the H3 interaction.** Union-level
+  paired tests are underpowered at any feasible mined-arm N (e.g., 0.16
+  power at N=50 for a +10pp panel advantage); reported as estimates with
   bootstrapped CIs — union-recall curves, overlap matrices, interaction
-  point estimates — upgradeable to confirmatory tests only if
-  pilot-estimated parameters say the power exists (factory arm scale
-  and/or per-sample analysis).
+  point estimates — upgradeable to confirmatory only if pilot-estimated
+  parameters say the power exists (factory-arm scale and/or per-sample
+  analysis).
+- **H1 (author-reviewer) — estimation, factory-arm only, not yet
+  power-analyzed.** Estimand is the cross-lineage-minus-same-lineage recall
+  gap on model-authored bugs (paired per bug). It was not in the original
+  power sim (which covered the panel and prompt effects), and it has no data
+  path until the factory arm exists, so for now it is estimation-framed
+  with power TBD once that arm and its N are settled.
 - **Primary uncertainty estimates** come from a mixed-effects logistic
   model (or bootstrap clustered by bug and repo) over per-sample
   outcomes — this uses all k×N observations rather than N collapsed
   unions. Per-bug McNemar-style tests are reported as a simple robustness
   check, not the primary analysis.
-- H1 descriptives: union-recall curves (recall vs. number of reviews
-  pooled) for diverse panel vs. self-ensemble; overlap matrix showing
-  which models contribute unique catches.
-- H2 descriptives: per-bug paired recall with its paired FDR guardrail,
-  point-only vs. explanatory, within each tier; cross-arm agreement check
-  between mined and factory corpora.
+- H1 descriptives: same-lineage vs. cross-lineage recall (and paired FDR)
+  per author family — does a model under-find its own family's bugs?
+- H2 descriptives: union-recall curves (recall vs. number of reviews
+  pooled) for diverse panel vs. self-ensemble, with paired FDR; overlap
+  matrix showing which models contribute unique catches.
+- H3 descriptives: per-bug paired recall with its paired FDR, point-only
+  vs. explanatory, within each tier; cross-arm agreement check between
+  mined and factory corpora.
 - Contamination sensitivity: recency analysis over commit dates, repo
   popularity, and model release dates; factory-arm bugs are the
   contamination-free comparison set.
@@ -253,19 +280,19 @@ design blog post, published first, is the timestamped pre-registration
 vehicle) and to define the science-question estimand as an **expectation
 over compositions, never a maximum**:
 
-- **H1 confirmatory estimand.** The composition-averaged union-recall gap
+- **H2 confirmatory estimand.** The composition-averaged union-recall gap
   at matched k: mean over k-model panels minus mean over k-sample
   self-ensembles, at each k, averaging over both model composition and
   sample draw (Monte-Carlo the C(M,k) space when enumeration is
   impractical). One pre-declared object per k; nothing to select, so no
   fishing surface.
-- **H1 test.** A permutation/randomization test of "heterogeneity beyond
+- **H2 test.** A permutation/randomization test of "heterogeneity beyond
   sample count": under the null the source-model label on a pooled set of k
   reviews is uninformative (a k-panel is exchangeable with k pooled
   samples), so relabel and recompute the gap to build the reference
   distribution. The composition multiplicity is absorbed into that null
   distribution rather than corrected after the fact — the principled,
-  fishing-immune test of the H1 claim.
+  fishing-immune test of the H2 claim.
 - **Engineering panels, separate from the science.** Reporting specific
   deployable rosters (the full pool; the specific cross-lineage k-panel one
   would actually run) is legitimate *only if those compositions are named
@@ -281,18 +308,14 @@ over compositions, never a maximum**:
   baseline is pre-registered from external benchmarks, not chosen on this
   corpus; the sample-draw degree of freedom is handled by averaging over
   draws in the estimand.
-- **The non-scalar metric survives composition-averaging — average each
-  coordinate separately.** Goodness (recall primary, FDR guardrail) is a
-  *decision rule over two estimated quantities*, not a single fused number
-  to be estimated. So composition-averaging acts on each coordinate
-  independently: estimate E[recall gap] over compositions (the confirmatory
-  object, carrying the permutation test) and E[FDR] over compositions (the
-  guardrail, reported alongside), each with its own CI. The lexical
-  preference is applied *after* estimation, to the averaged coordinates —
-  you never average the ordering itself, which would be the category error.
-  The two coordinates even live at different aggregation levels (recall is
-  per-bug → union → averaged; FDR is condition-level from sampled
-  adjudication), so they were never going to fuse into one number anyway.
+- **Recall and FDR average independently — no fused metric to average.**
+  Since goodness is a single endpoint (recall) plus a reported companion
+  (FDR), composition-averaging is unproblematic: average the recall gap
+  over compositions (the confirmatory estimand carrying the permutation
+  test) and average FDR over compositions (reported alongside), each with
+  its own CI. There is no ordering or scalar to average, which is exactly
+  why dropping the fused metric (v1.2 → v1.3) also dissolved the
+  averaging-kills-the-tiebreaker problem.
 
 ## Relationship to model-collaboration-study
 
@@ -309,7 +332,7 @@ study's design; findings here feed back as input to it.
 corpus/    bug tuples + fetch script + curation notes
 prompts/   review and extraction prompts, plain text
 run.py     collection; --smoke runs ~3 bugs × 2 models for pennies
-score.py   programmatic scoring against fix hunks
+score.py   programmatic scoring against answer-key spans (+ sampled FDR)
 analyze.py figures and paired tests
 results/   committed JSONL: raw outputs + scored results
 ```
@@ -342,7 +365,8 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
 ## Open questions
 
 - Final model roster and exact pinned IDs (decide at phase 2; "best
-  model" for H1 pre-registered from external benchmarks).
+  model" for the H2 self-ensemble baseline pre-registered from external
+  benchmarks).
 - k for the panel (3 vs 5) — decide after pilot cost data.
 - ~~Blog venue~~ — resolved 2026-06-10:
   https://writingcommitmentdevice.substack.com/.
@@ -350,15 +374,14 @@ Each phase gets a spec in `specs/` before implementation, per dev-workflow.
   on operationally) tested as its own arm against the same corpus,
   separate from the non-agentic core. More moving parts; future scope,
   worth mentioning in the writeup.
-- ~~Novel-pointer adjudication policy~~ — resolved 2026-06-12: recall is
-  the primary endpoint, FDR a reported guardrail estimated from a *sample*
-  of out-of-key pointers (not a full census), which lowers the
-  collection-phase human cost. See Scoring.
-- Author-reviewer independence (candidate H3, raised 2026-06-12): is a
-  model worse at reviewing code from its own lineage? Distinct from H1
-  (which varies reviewer-panel composition with author fixed); only
-  testable with model-authored code of known authorship (factory arm).
-  Framing not yet folded into the hypotheses above — pending Scott's nod.
+- ~~Novel-pointer adjudication policy~~ — resolved 2026-06-12/14: recall
+  is the sole primary endpoint, FDR a reported companion estimated from a
+  *sample* of out-of-key pointers (not a full census), which keeps the
+  collection-phase human cost low. See Scoring.
+- ~~Author-reviewer independence framing~~ — resolved 2026-06-14: promoted
+  to **H1** (the lead hypothesis), per the post's order. Open sub-question:
+  its only data path is the factory arm, so H1 lives or dies with the
+  factory pivot (see Corpus status note).
 - Contamination tightening before analysis (re-review partial on finding
   #9): record roster models' stated training cutoffs at roster-pinning
   time and pre-define the exclusion rule for possibly-known commits in
