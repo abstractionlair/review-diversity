@@ -1,35 +1,55 @@
 """Pre-collection power simulation for corpus sizing.
 
 Run before any data collection to decide corpus size (PLAN.md phase 1) and
-whether the H2 interaction can be a headline claim or must be exploratory.
-No API calls; pure Monte Carlo. Seeded and committed so the result is
-reproducible provenance for the writeup.
+to fix the claim structure. No API calls; pure Monte Carlo. Seeded and
+committed so the result is reproducible provenance for the writeup.
 
-Data-generating model
----------------------
-Per-review detection is Bernoulli on a logit scale with crossed random
-effects:
+Hypotheses use the post's numbering:
+  H2 = diversity bonus (panel of k models vs. k samples of the best model).
+  H3 = point-don't-explain (weak-tier prompt effect; main effect + the
+       prompt x tier interaction).
+(H1, author-reviewer independence, has no data path until the factory arm
+exists and is not simulated here.)
+
+Generative models
+-----------------
+PROMPT effect (H3) — per-review detection is Bernoulli on a logit scale
+with crossed random effects:
 
     logit P(catch) = mu[tier, prompt] + u_bug + v_model
-    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (shared across all
-                                    conditions -> within-bug correlation)
+    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (shared -> within-bug corr)
     v_model ~ N(0, sigma_model^2)   per-model skill within a tier
 
 Intercepts mu are calibrated numerically so the *marginal* recall of each
-(tier, prompt) cell matches the scenario's target rate; effect sizes are
-therefore specified in percentage points of marginal recall, the unit the
-writeup would report.
+(tier, prompt) cell matches the scenario target; effect sizes are in
+percentage points of marginal recall.
 
-Tests (matching the planned analysis)
--------------------------------------
-H2 interaction: per bug b and tier t, d[b,t] = mean over the tier's models
-of (Y_point - Y_explain); per-bug contrast x[b] = d[b,weak] - d[b,strong];
-two-sided one-sample t-test of x against 0.
-H2 weak-tier main effect: t-test of d[b,weak] against 0.
-H1: per bug, union catch of diverse panel vs union catch of self-ensemble
-(shared bug effect), exact McNemar (binomial test on discordant pairs).
+PANEL effect (H2) — we do not model where diversity comes from; we posit
+the joint behavior the McNemar test consumes. Per bug, the panel (k
+distinct models, unioned) and the self-ensemble (k samples of the best
+model, unioned) find the bug via a Gaussian copula with exact marginals
+p_panel, p_self and a tunable correlation rho:
 
-Usage: python analysis/power_sim.py [--sims 2000] [--seed 20260610]
+    u, e_panel, e_self ~ N(0, 1)
+    panel finds iff  sqrt(rho)*u + sqrt(1-rho)*e_panel > t_panel
+    self  finds iff  sqrt(rho)*u + sqrt(1-rho)*e_self  > t_self
+    t set so P(find) = p_panel, p_self exactly (no calibration needed).
+
+rho is the dial. rho->1: the panel's advantage is *structured* — it
+reliably covers what the self-ensemble misses (panel becomes a superset),
+all disagreement favors the panel, easy to detect. rho->0: the advantage
+is noise-like, disagreement is near-symmetric, hard to detect. The
+marginals leave rho free; the result hinges on it; the pilot estimates it.
+
+Tests (proxies for the planned mixed-effects analysis)
+------------------------------------------------------
+H3 main effect: per bug, d[b] = mean over weak-tier models of
+(Y_point - Y_explain); one-sample t-test of d against 0.
+H3 interaction: x[b] = d_weak[b] - d_strong[b]; t-test against 0.
+H2: exact McNemar (binomial on discordant pairs) for panel vs. self.
+
+Usage: python analysis/power_sim.py [--sims N] [--seed S]
+                                    [--sigma-bug X] [--sigma-model Y]
 Writes analysis/power_sim_results.json and prints markdown tables.
 """
 
@@ -46,9 +66,9 @@ SIGMA_BUG = 1.2     # logit-scale SD of bug difficulty (override: --sigma-bug)
 SIGMA_MODEL = 0.5   # logit-scale SD of model skill within a tier (--sigma-model)
 MODELS_PER_TIER = 3
 
-# H2 scenarios: (label, weak explain recall, weak point delta pp,
-#                strong explain recall, strong point delta pp)
-H2_SCENARIOS = [
+# H3 (prompt) scenarios: (label, weak explain recall, weak point delta pp,
+#                         strong explain recall, strong point delta pp)
+PROMPT_SCENARIOS = [
     ("null (no prompt effect)", 0.25, 0.00, 0.65, 0.00),
     ("full interaction, +10pp", 0.25, 0.10, 0.65, 0.00),
     ("full interaction, +15pp", 0.25, 0.15, 0.65, 0.00),
@@ -57,12 +77,14 @@ H2_SCENARIOS = [
     ("half interaction, +20pp weak / +10pp strong", 0.25, 0.20, 0.65, 0.10),
 ]
 
-# H1 scenarios: (label, self-ensemble union recall, panel union recall)
-H1_SCENARIOS = [
-    ("null (no panel advantage)", 0.60, 0.60),
-    ("panel +10pp union recall", 0.60, 0.70),
-    ("panel +15pp union recall", 0.60, 0.75),
+# H2 (panel) scenarios: (label, self-ensemble recall, panel recall)
+PANEL_SCENARIOS = [
+    ("null (+0pp)", 0.60, 0.60),
+    ("+10pp", 0.60, 0.70),
+    ("+15pp", 0.60, 0.75),
 ]
+# rho = how structured the panel advantage is (0 = noise-like, 1 = superset)
+RHO_GRID = [0.0, 0.3, 0.6, 0.9]
 
 
 def sigmoid(x):
@@ -82,7 +104,8 @@ def calibrate_mu(target, noise_sd, rng, n=400_000):
     return (lo + hi) / 2.0
 
 
-def h2_power(n_bugs, scenario, n_sims, rng, calib_rng):
+def prompt_power(n_bugs, scenario, n_sims, rng, calib_rng):
+    """H3: weak-tier main effect and prompt x tier interaction."""
     _, base_w, pp_w, base_s, pp_s = scenario
     noise_sd = np.hypot(SIGMA_BUG, SIGMA_MODEL)
     # mu[tier, prompt]; tier 0 = weak, 1 = strong; prompt 0 = explain, 1 = point
@@ -114,17 +137,19 @@ def h2_power(n_bugs, scenario, n_sims, rng, calib_rng):
     }
 
 
-def h1_power(n_bugs, scenario, n_sims, rng, calib_rng):
-    _, p_self, p_panel = scenario
-    mu_self = calibrate_mu(p_self, SIGMA_BUG, calib_rng)
-    mu_panel = calibrate_mu(p_panel, SIGMA_BUG, calib_rng)
-    u = rng.standard_normal((n_sims, n_bugs)) * SIGMA_BUG
-    y_self = rng.random((n_sims, n_bugs)) < sigmoid(mu_self + u)
-    y_panel = rng.random((n_sims, n_bugs)) < sigmoid(mu_panel + u)
-    b = (y_panel & ~y_self).sum(axis=1)   # panel-only catches
-    c = (~y_panel & y_self).sum(axis=1)   # self-only catches
+def panel_power(n_bugs, p_self, p_panel, rho, n_sims, rng):
+    """H2: McNemar power for panel vs. self-ensemble under a Gaussian copula
+    with exact marginals (p_self, p_panel) and correlation rho."""
+    t_self = stats.norm.ppf(1.0 - p_self)
+    t_panel = stats.norm.ppf(1.0 - p_panel)
+    shared = np.sqrt(rho) * rng.standard_normal((n_sims, n_bugs))
+    indep = np.sqrt(1.0 - rho)
+    self_find = (shared + indep * rng.standard_normal((n_sims, n_bugs))) > t_self
+    panel_find = (shared + indep * rng.standard_normal((n_sims, n_bugs))) > t_panel
+    b = (panel_find & ~self_find).sum(axis=1)   # panel-only
+    c = (~panel_find & self_find).sum(axis=1)   # self-only
     n_disc = b + c
-    # Exact McNemar: two-sided binomial test on discordant pairs.
+    # Exact McNemar: two-sided binomial on discordant pairs.
     p = np.minimum(1.0, 2.0 * stats.binom.cdf(np.minimum(b, c), n_disc, 0.5))
     p = np.where(n_disc == 0, 1.0, p)
     return float((p < ALPHA).mean())
@@ -150,39 +175,43 @@ def main():
         "params": {
             "alpha": ALPHA, "sims": args.sims, "seed": args.seed,
             "sigma_bug": SIGMA_BUG, "sigma_model": SIGMA_MODEL,
-            "models_per_tier": MODELS_PER_TIER,
+            "models_per_tier": MODELS_PER_TIER, "rho_grid": RHO_GRID,
         },
-        "h2": [], "h1": [],
+        "h3_prompt": [], "h2_panel": [],
     }
 
     print(f"# Power simulation ({args.sims} sims/cell, alpha={ALPHA}, "
           f"sigma_bug={SIGMA_BUG}, sigma_model={SIGMA_MODEL})\n")
 
-    print("## H2 (2x2 prompt x tier; weak explain base = 25%, strong = 65%)\n")
+    print("## H3 — prompt effect (2x2 prompt x tier; weak base 25%, strong 65%)\n")
     print("| scenario | metric | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
     print("|---|---|" + "---|" * len(N_GRID))
-    for sc in H2_SCENARIOS:
+    for sc in PROMPT_SCENARIOS:
         rows = {"interaction": [], "weak_main": []}
         for n in N_GRID:
-            r = h2_power(n, sc, args.sims, rng, calib_rng)
+            r = prompt_power(n, sc, args.sims, rng, calib_rng)
             rows["interaction"].append(r["interaction"])
             rows["weak_main"].append(r["weak_main"])
-            results["h2"].append({"scenario": sc[0], "n_bugs": n, **r})
+            results["h3_prompt"].append({"scenario": sc[0], "n_bugs": n, **r})
         for metric, vals in rows.items():
             cells = " | ".join(f"{v:.2f}" for v in vals)
             print(f"| {sc[0]} | {metric} | {cells} |")
     print()
 
-    print("## H1 (panel vs self-ensemble union recall, McNemar)\n")
-    print("| scenario | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
-    print("|---|" + "---|" * len(N_GRID))
-    for sc in H1_SCENARIOS:
-        vals = []
-        for n in N_GRID:
-            pw = h1_power(n, sc, args.sims, rng, calib_rng)
-            vals.append(pw)
-            results["h1"].append({"scenario": sc[0], "n_bugs": n, "power": pw})
-        print(f"| {sc[0]} | " + " | ".join(f"{v:.2f}" for v in vals) + " |")
+    print("## H2 — diversity / panel effect (McNemar; sweeping correlation rho)\n")
+    print("| gap | rho | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
+    print("|---|---|" + "---|" * len(N_GRID))
+    for label, p_self, p_panel in PANEL_SCENARIOS:
+        for rho in RHO_GRID:
+            vals = []
+            for n in N_GRID:
+                pw = panel_power(n, p_self, p_panel, rho, args.sims, rng)
+                vals.append(pw)
+                results["h2_panel"].append({
+                    "scenario": label, "rho": rho, "n_bugs": n, "power": pw,
+                })
+            print(f"| {label} | {rho:.1f} | "
+                  + " | ".join(f"{v:.2f}" for v in vals) + " |")
 
     out = Path(__file__).parent / "power_sim_results.json"
     out.write_text(json.dumps(results, indent=2) + "\n")

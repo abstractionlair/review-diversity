@@ -3,267 +3,558 @@
     "alpha": 0.05,
     "sims": 4000,
     "seed": 20260610,
-    "sigma_bug": 2.4,
+    "sigma_bug": 1.2,
     "sigma_model": 0.5,
-    "models_per_tier": 3
+    "models_per_tier": 3,
+    "rho_grid": [
+      0.0,
+      0.3,
+      0.6,
+      0.9
+    ]
   },
-  "h2": [
+  "h3_prompt": [
     {
       "scenario": "null (no prompt effect)",
       "n_bugs": 30,
-      "interaction": 0.053,
-      "weak_main": 0.051
+      "interaction": 0.0465,
+      "weak_main": 0.04625
     },
     {
       "scenario": "null (no prompt effect)",
       "n_bugs": 50,
-      "interaction": 0.0505,
-      "weak_main": 0.0515
+      "interaction": 0.04525,
+      "weak_main": 0.05125
     },
     {
       "scenario": "null (no prompt effect)",
       "n_bugs": 80,
-      "interaction": 0.05275,
-      "weak_main": 0.051
+      "interaction": 0.05075,
+      "weak_main": 0.04975
     },
     {
       "scenario": "null (no prompt effect)",
       "n_bugs": 100,
-      "interaction": 0.04625,
-      "weak_main": 0.0465
+      "interaction": 0.048,
+      "weak_main": 0.04775
     },
     {
       "scenario": "null (no prompt effect)",
       "n_bugs": 150,
-      "interaction": 0.047,
-      "weak_main": 0.04875
+      "interaction": 0.043,
+      "weak_main": 0.05025
     },
     {
       "scenario": "full interaction, +10pp",
       "n_bugs": 30,
-      "interaction": 0.25525,
-      "weak_main": 0.4605
+      "interaction": 0.2065,
+      "weak_main": 0.3675
     },
     {
       "scenario": "full interaction, +10pp",
       "n_bugs": 50,
-      "interaction": 0.413,
-      "weak_main": 0.692
+      "interaction": 0.31725,
+      "weak_main": 0.5565
     },
     {
       "scenario": "full interaction, +10pp",
       "n_bugs": 80,
-      "interaction": 0.579,
-      "weak_main": 0.88
+      "interaction": 0.44975,
+      "weak_main": 0.7735
     },
     {
       "scenario": "full interaction, +10pp",
       "n_bugs": 100,
-      "interaction": 0.69275,
-      "weak_main": 0.9385
+      "interaction": 0.5525,
+      "weak_main": 0.85225
     },
     {
       "scenario": "full interaction, +10pp",
       "n_bugs": 150,
-      "interaction": 0.8475,
-      "weak_main": 0.99225
+      "interaction": 0.716,
+      "weak_main": 0.95475
     },
     {
       "scenario": "full interaction, +15pp",
       "n_bugs": 30,
-      "interaction": 0.48525,
-      "weak_main": 0.792
+      "interaction": 0.38725,
+      "weak_main": 0.6695
     },
     {
       "scenario": "full interaction, +15pp",
       "n_bugs": 50,
-      "interaction": 0.709,
-      "weak_main": 0.953
+      "interaction": 0.5805,
+      "weak_main": 0.875
     },
     {
       "scenario": "full interaction, +15pp",
       "n_bugs": 80,
-      "interaction": 0.904,
-      "weak_main": 0.9955
+      "interaction": 0.79975,
+      "weak_main": 0.9755
     },
     {
       "scenario": "full interaction, +15pp",
       "n_bugs": 100,
-      "interaction": 0.95125,
+      "interaction": 0.87875,
+      "weak_main": 0.99425
+    },
+    {
+      "scenario": "full interaction, +15pp",
+      "n_bugs": 150,
+      "interaction": 0.96325,
+      "weak_main": 0.99975
+    },
+    {
+      "scenario": "full interaction, +20pp",
+      "n_bugs": 30,
+      "interaction": 0.58,
+      "weak_main": 0.874
+    },
+    {
+      "scenario": "full interaction, +20pp",
+      "n_bugs": 50,
+      "interaction": 0.81325,
+      "weak_main": 0.98325
+    },
+    {
+      "scenario": "full interaction, +20pp",
+      "n_bugs": 80,
+      "interaction": 0.956,
       "weak_main": 0.9995
     },
     {
-      "scenario": "full interaction, +15pp",
-      "n_bugs": 150,
-      "interaction": 0.993,
-      "weak_main": 1.0
-    },
-    {
-      "scenario": "full interaction, +20pp",
-      "n_bugs": 30,
-      "interaction": 0.70925,
-      "weak_main": 0.952
-    },
-    {
-      "scenario": "full interaction, +20pp",
-      "n_bugs": 50,
-      "interaction": 0.9025,
-      "weak_main": 0.997
-    },
-    {
-      "scenario": "full interaction, +20pp",
-      "n_bugs": 80,
-      "interaction": 0.9885,
-      "weak_main": 1.0
-    },
-    {
       "scenario": "full interaction, +20pp",
       "n_bugs": 100,
-      "interaction": 0.99675,
+      "interaction": 0.98275,
       "weak_main": 1.0
     },
     {
       "scenario": "full interaction, +20pp",
       "n_bugs": 150,
-      "interaction": 0.9995,
+      "interaction": 0.997,
       "weak_main": 1.0
     },
     {
       "scenario": "half interaction, +15pp weak / +7.5pp strong",
       "n_bugs": 30,
-      "interaction": 0.17,
-      "weak_main": 0.7975
+      "interaction": 0.137,
+      "weak_main": 0.65925
     },
     {
       "scenario": "half interaction, +15pp weak / +7.5pp strong",
       "n_bugs": 50,
-      "interaction": 0.2455,
-      "weak_main": 0.945
+      "interaction": 0.2,
+      "weak_main": 0.8675
     },
     {
       "scenario": "half interaction, +15pp weak / +7.5pp strong",
       "n_bugs": 80,
-      "interaction": 0.3555,
-      "weak_main": 0.997
+      "interaction": 0.29625,
+      "weak_main": 0.9735
     },
     {
       "scenario": "half interaction, +15pp weak / +7.5pp strong",
       "n_bugs": 100,
-      "interaction": 0.412,
-      "weak_main": 0.99875
+      "interaction": 0.335,
+      "weak_main": 0.9945
     },
     {
       "scenario": "half interaction, +15pp weak / +7.5pp strong",
       "n_bugs": 150,
-      "interaction": 0.597,
-      "weak_main": 1.0
+      "interaction": 0.49775,
+      "weak_main": 0.9995
     },
     {
       "scenario": "half interaction, +20pp weak / +10pp strong",
       "n_bugs": 30,
-      "interaction": 0.22425,
-      "weak_main": 0.95
+      "interaction": 0.202,
+      "weak_main": 0.87975
     },
     {
       "scenario": "half interaction, +20pp weak / +10pp strong",
       "n_bugs": 50,
-      "interaction": 0.37875,
-      "weak_main": 0.99775
+      "interaction": 0.313,
+      "weak_main": 0.9815
     },
     {
       "scenario": "half interaction, +20pp weak / +10pp strong",
       "n_bugs": 80,
-      "interaction": 0.5475,
-      "weak_main": 1.0
+      "interaction": 0.474,
+      "weak_main": 0.99925
     },
     {
       "scenario": "half interaction, +20pp weak / +10pp strong",
       "n_bugs": 100,
-      "interaction": 0.61775,
-      "weak_main": 1.0
+      "interaction": 0.51625,
+      "weak_main": 0.99975
     },
     {
       "scenario": "half interaction, +20pp weak / +10pp strong",
       "n_bugs": 150,
-      "interaction": 0.79675,
+      "interaction": 0.69875,
       "weak_main": 1.0
     }
   ],
-  "h1": [
+  "h2_panel": [
     {
-      "scenario": "null (no panel advantage)",
+      "scenario": "null (+0pp)",
+      "rho": 0.0,
       "n_bugs": 30,
-      "power": 0.0175
+      "power": 0.02475
     },
     {
-      "scenario": "null (no panel advantage)",
+      "scenario": "null (+0pp)",
+      "rho": 0.0,
       "n_bugs": 50,
-      "power": 0.02225
+      "power": 0.02975
     },
     {
-      "scenario": "null (no panel advantage)",
+      "scenario": "null (+0pp)",
+      "rho": 0.0,
       "n_bugs": 80,
-      "power": 0.029
+      "power": 0.03275
     },
     {
-      "scenario": "null (no panel advantage)",
+      "scenario": "null (+0pp)",
+      "rho": 0.0,
       "n_bugs": 100,
-      "power": 0.035
+      "power": 0.03675
     },
     {
-      "scenario": "null (no panel advantage)",
+      "scenario": "null (+0pp)",
+      "rho": 0.0,
       "n_bugs": 150,
-      "power": 0.03375
+      "power": 0.038
     },
     {
-      "scenario": "panel +10pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.3,
       "n_bugs": 30,
-      "power": 0.103
+      "power": 0.02575
     },
     {
-      "scenario": "panel +10pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.3,
       "n_bugs": 50,
-      "power": 0.18675
+      "power": 0.0285
     },
     {
-      "scenario": "panel +10pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.3,
       "n_bugs": 80,
-      "power": 0.35775
+      "power": 0.03525
     },
     {
-      "scenario": "panel +10pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.3,
       "n_bugs": 100,
-      "power": 0.42025
+      "power": 0.036
     },
     {
-      "scenario": "panel +10pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.3,
       "n_bugs": 150,
-      "power": 0.63175
+      "power": 0.0405
     },
     {
-      "scenario": "panel +15pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.6,
       "n_bugs": 30,
-      "power": 0.2195
+      "power": 0.02275
     },
     {
-      "scenario": "panel +15pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.6,
       "n_bugs": 50,
-      "power": 0.43375
+      "power": 0.025
     },
     {
-      "scenario": "panel +15pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.6,
       "n_bugs": 80,
-      "power": 0.692
+      "power": 0.02975
     },
     {
-      "scenario": "panel +15pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.6,
       "n_bugs": 100,
-      "power": 0.8025
+      "power": 0.0275
     },
     {
-      "scenario": "panel +15pp union recall",
+      "scenario": "null (+0pp)",
+      "rho": 0.6,
       "n_bugs": 150,
-      "power": 0.94575
+      "power": 0.03275
+    },
+    {
+      "scenario": "null (+0pp)",
+      "rho": 0.9,
+      "n_bugs": 30,
+      "power": 0.00725
+    },
+    {
+      "scenario": "null (+0pp)",
+      "rho": 0.9,
+      "n_bugs": 50,
+      "power": 0.015
+    },
+    {
+      "scenario": "null (+0pp)",
+      "rho": 0.9,
+      "n_bugs": 80,
+      "power": 0.02075
+    },
+    {
+      "scenario": "null (+0pp)",
+      "rho": 0.9,
+      "n_bugs": 100,
+      "power": 0.02375
+    },
+    {
+      "scenario": "null (+0pp)",
+      "rho": 0.9,
+      "n_bugs": 150,
+      "power": 0.02575
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.0,
+      "n_bugs": 30,
+      "power": 0.072
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.0,
+      "n_bugs": 50,
+      "power": 0.11425
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.0,
+      "n_bugs": 80,
+      "power": 0.21375
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.0,
+      "n_bugs": 100,
+      "power": 0.25775
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.0,
+      "n_bugs": 150,
+      "power": 0.395
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.3,
+      "n_bugs": 30,
+      "power": 0.08025
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.3,
+      "n_bugs": 50,
+      "power": 0.147
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.3,
+      "n_bugs": 80,
+      "power": 0.24375
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.3,
+      "n_bugs": 100,
+      "power": 0.32025
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.3,
+      "n_bugs": 150,
+      "power": 0.45925
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.6,
+      "n_bugs": 30,
+      "power": 0.10325
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.6,
+      "n_bugs": 50,
+      "power": 0.17725
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.6,
+      "n_bugs": 80,
+      "power": 0.312
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.6,
+      "n_bugs": 100,
+      "power": 0.40425
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.6,
+      "n_bugs": 150,
+      "power": 0.5945
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.9,
+      "n_bugs": 30,
+      "power": 0.0945
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.9,
+      "n_bugs": 50,
+      "power": 0.30375
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.9,
+      "n_bugs": 80,
+      "power": 0.52925
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.9,
+      "n_bugs": 100,
+      "power": 0.672
+    },
+    {
+      "scenario": "+10pp",
+      "rho": 0.9,
+      "n_bugs": 150,
+      "power": 0.86625
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.0,
+      "n_bugs": 30,
+      "power": 0.157
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.0,
+      "n_bugs": 50,
+      "power": 0.269
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.0,
+      "n_bugs": 80,
+      "power": 0.45275
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.0,
+      "n_bugs": 100,
+      "power": 0.56525
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.0,
+      "n_bugs": 150,
+      "power": 0.75975
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.3,
+      "n_bugs": 30,
+      "power": 0.164
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.3,
+      "n_bugs": 50,
+      "power": 0.3265
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.3,
+      "n_bugs": 80,
+      "power": 0.53375
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.3,
+      "n_bugs": 100,
+      "power": 0.638
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.3,
+      "n_bugs": 150,
+      "power": 0.83925
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.6,
+      "n_bugs": 30,
+      "power": 0.21325
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.6,
+      "n_bugs": 50,
+      "power": 0.415
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.6,
+      "n_bugs": 80,
+      "power": 0.65375
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.6,
+      "n_bugs": 100,
+      "power": 0.7665
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.6,
+      "n_bugs": 150,
+      "power": 0.9255
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.9,
+      "n_bugs": 30,
+      "power": 0.28475
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.9,
+      "n_bugs": 50,
+      "power": 0.649
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.9,
+      "n_bugs": 80,
+      "power": 0.9
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.9,
+      "n_bugs": 100,
+      "power": 0.96125
+    },
+    {
+      "scenario": "+15pp",
+      "rho": 0.9,
+      "n_bugs": 150,
+      "power": 0.998
     }
   ]
 }
