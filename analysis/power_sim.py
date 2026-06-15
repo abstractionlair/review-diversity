@@ -28,18 +28,28 @@ PANEL effect (H2) — we do not model where diversity comes from; we posit
 the joint behavior the McNemar test consumes. Per bug, the panel (k
 distinct models, unioned) and the self-ensemble (k samples of the best
 model, unioned) find the bug via a Gaussian copula with exact marginals
-p_panel, p_self and a tunable correlation rho:
+p_panel, p_self and a tunable LATENT correlation rho:
 
     u, e_panel, e_self ~ N(0, 1)
     panel finds iff  sqrt(rho)*u + sqrt(1-rho)*e_panel > t_panel
     self  finds iff  sqrt(rho)*u + sqrt(1-rho)*e_self  > t_self
     t set so P(find) = p_panel, p_self exactly (no calibration needed).
 
+rho is the correlation of the latent scores (a copula / tetrachoric
+parameter), NOT the observed binary correlation of the find outcomes,
+which differs and depends on the marginals. What McNemar actually consumes
+is the discordance: Pr(panel-only) + Pr(self-only). The copula maps rho to
+that discordance; we therefore also report the discordance directly (see
+panel_discordance) so the rho rows can be read in observable terms.
+
 rho is the dial. rho->1: the panel's advantage is *structured* — it
-reliably covers what the self-ensemble misses (panel becomes a superset),
-all disagreement favors the panel, easy to detect. rho->0: the advantage
-is noise-like, disagreement is near-symmetric, hard to detect. The
-marginals leave rho free; the result hinges on it; the pilot estimates it.
+covers what the self-ensemble misses (panel approaches a superset), so
+disagreement favors the panel; detection then improves but still needs
+enough discordant bugs (power approaches the superset limit, reaching 1
+only as N*gap grows, not from rho alone). rho->0: the advantage is
+noise-like, disagreement near-symmetric, hard to detect. The marginals
+leave rho free; the result hinges on the resulting discordance; the pilot
+estimates the discordance directly.
 
 Tests (proxies for the planned mixed-effects analysis)
 ------------------------------------------------------
@@ -155,6 +165,21 @@ def panel_power(n_bugs, p_self, p_panel, rho, n_sims, rng):
     return float((p < ALPHA).mean())
 
 
+def panel_discordance(p_self, p_panel, rho, rng, n=2_000_000):
+    """Per-bug discordance the McNemar test actually consumes, given the
+    copula (p_self, p_panel, latent rho). Returns (panel_only, self_only,
+    total) as probabilities — N-independent, observable, unlike rho."""
+    t_self = stats.norm.ppf(1.0 - p_self)
+    t_panel = stats.norm.ppf(1.0 - p_panel)
+    shared = np.sqrt(rho) * rng.standard_normal(n)
+    indep = np.sqrt(1.0 - rho)
+    self_find = (shared + indep * rng.standard_normal(n)) > t_self
+    panel_find = (shared + indep * rng.standard_normal(n)) > t_panel
+    panel_only = float((panel_find & ~self_find).mean())
+    self_only = float((~panel_find & self_find).mean())
+    return panel_only, self_only, panel_only + self_only
+
+
 def main():
     global SIGMA_BUG, SIGMA_MODEL
     ap = argparse.ArgumentParser()
@@ -198,19 +223,25 @@ def main():
             print(f"| {sc[0]} | {metric} | {cells} |")
     print()
 
-    print("## H2 — diversity / panel effect (McNemar; sweeping correlation rho)\n")
-    print("| gap | rho | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
-    print("|---|---|" + "---|" * len(N_GRID))
+    print("## H2 — diversity / panel effect (McNemar; sweeping latent rho)\n")
+    print("rho = latent copula correlation (NOT observed binary correlation).")
+    print("disc = per-bug discordance Pr(panel-only)+Pr(self-only), what McNemar uses.\n")
+    print("| gap | rho | disc | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
+    print("|---|---|---|" + "---|" * len(N_GRID))
     for label, p_self, p_panel in PANEL_SCENARIOS:
         for rho in RHO_GRID:
+            panel_only, self_only, disc = panel_discordance(
+                p_self, p_panel, rho, rng)
             vals = []
             for n in N_GRID:
                 pw = panel_power(n, p_self, p_panel, rho, args.sims, rng)
                 vals.append(pw)
                 results["h2_panel"].append({
                     "scenario": label, "rho": rho, "n_bugs": n, "power": pw,
+                    "discordance": disc, "panel_only": panel_only,
+                    "self_only": self_only,
                 })
-            print(f"| {label} | {rho:.1f} | "
+            print(f"| {label} | {rho:.1f} | {disc:.2f} | "
                   + " | ".join(f"{v:.2f}" for v in vals) + " |")
 
     out = Path(__file__).parent / "power_sim_results.json"
