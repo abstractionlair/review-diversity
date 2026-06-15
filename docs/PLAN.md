@@ -108,18 +108,19 @@ ones. Population caveat (bugs models make on synthetic tasks, reviewed with
 the task statement available) is disclosed and checked via cross-arm
 agreement.
 
-*Status (2026-06-12):* the pilot ran and the **trajectory-harvest premise
-failed** — 23 of 24 trajectories one-shot to green (even the weak tier),
-yielding 1 bug. See `factory/pilot/SUMMARY.md`. The unexpected ore: the
-generation *rejects* (references that fail their own suites) are
-single-concern model-authored bugs with a known failing test. Open
-decision: pivot the factory to **reference-reject harvesting** (seed the
-implement loop from the buggy reference; the repair diff is the answer key)
-vs. shelve the factory arm and grow the mined arm. With H1 (author-reviewer
+*Status (2026-06-15):* the first pilot is a NO-GO for its exact recipe,
+not for the factory arm generally. It tested short generated tasks plus a
+from-scratch implementer loop, and 23 of 24 trajectories one-shot to green
+(even the weak tier), yielding 1 trajectory bug. See
+`factory/pilot/SUMMARY.md`. The live question is whether a revised factory
+can produce model-authored, reviewable bugs: likely next mini-pilots are
+**reference-reject harvesting** (repair generator references that fail their
+own suites, with task/test consistency and blinded detectability screening)
+and/or a harder-task trajectory recipe. With H1 (author-reviewer
 independence) now the lead hypothesis, this is no longer optional: the
-factory is the *sole* data path for H1 (reference-reject bugs are
-model-authored with recorded authorship), so a viable pivot — or some other
-source of model-authored bugs — is required, not merely nice to have.
+factory is the *sole* current data path for H1, so a viable factory variant
+— or some other source of model-authored bugs — is required, not merely nice
+to have.
 
 Two corpus risks to manage explicitly:
 
@@ -157,21 +158,26 @@ Crossed over the same corpus:
   smaller-but-nonzero bonus, with "very small" deserving considerable
   prior weight. Include if pilot cost allows; estimation framing.
 - **Prompt variant** (H3): point-only ("list file:line of anything that
-  looks wrong; no explanations") vs. standard explanatory review.
-- **Model tier** (H3): weak tier (e.g. kimi, glm, grok-fast class) vs.
-  strong tier (frontier Claude / GPT / Gemini). Exact roster pinned at
+  looks wrong; no explanations") vs. standard explanatory review. H3 is a
+  paired two-prompt comparison on the models being tested; "weak" is model
+  selection, not a design factor.
+- **Model tier**: weak tier (e.g. kimi, glm, grok-fast class) vs. strong
+  tier (frontier Claude / GPT / Gemini). Tier is a roster fact, not an H3
+  design dimension: H2 uses the strong tier; H3's core runs on the weaker
+  models. Running both prompts on the strong tier too is cheap and yields
+  the prompt×tier interaction (does the prompt effect fade with capability)
+  as a **bonus** — reported as estimation only, not part of the H3 claim or
+  its power, and ceiling-confounded (strong models have little headroom).
+  The mechanism behind H3 (do explanatory reviews flag a location then
+  reason themselves out of it?) is better probed directly in the
+  explanatory outputs than via the interaction. Exact roster pinned at
   harness-build time.
 
-H2 runs with the explanatory prompt at the strong tier. H3 is the **full**
-2×2 of prompt variant × tier: **every model runs both prompts.** Not
-tiered — assigning strong models only to explanatory and weak only to
-point-only would alias prompt with tier and make the interaction (the
-headline H3 test) unestimable; the strong-tier point-only cell looks
-deployment-pointless but is the counterfactual that says whether pointing
-is a weak-model remedy or a universal effect. Crossing both prompts within
-each model also pairs the prompt contrast within-model-within-bug,
-cancelling model skill on top of bug difficulty. Shared cells run once and
-serve all analyses.
+H2 runs with the explanatory prompt at the strong tier. For H3, every model
+that is tested runs **both** prompts — don't segregate prompt by model,
+which would both alias the prompt effect with model identity and forfeit
+the within-model pairing that cancels model skill on top of bug difficulty.
+Shared cells run once and serve all analyses.
 
 **Collection as atoms; panels composed in analysis.** Reviews are
 non-agentic and independent, so a k-model panel's output is just the union
@@ -239,13 +245,16 @@ Pre-registered claim structure (from the power simulation,
   explanatory recall). Well-powered at the planned corpus size (≈0.87 at
   N=50 for a +15pp-or-larger effect; only ~0.56 at +10pp, so the
   confirmatory threshold is declared at +15pp).
-- **Estimation framing: H2 (panel) and the H3 interaction.** Union-level
-  paired tests are underpowered at any feasible mined-arm N (e.g., 0.16
-  power at N=50 for a +10pp panel advantage); reported as estimates with
-  bootstrapped CIs — union-recall curves, overlap matrices, interaction
-  point estimates — upgradeable to confirmatory only if pilot-estimated
-  parameters say the power exists (factory-arm scale and/or per-sample
-  analysis).
+- **Estimation framing: H2 (panel).** Union-level paired tests are
+  underpowered at any feasible mined-arm N (e.g., ≈0.16 power at N=50 for a
+  +10pp panel advantage at moderate discordance); reported as estimates
+  with bootstrapped CIs — union-recall curves, overlap matrices —
+  upgradeable to confirmatory only if pilot-estimated parameters say the
+  power exists (factory-arm scale and/or per-sample analysis).
+- **Bonus (not a claim): the prompt×tier interaction.** If the strong tier
+  is also run under both prompts, report whether the H3 prompt effect fades
+  with capability as an estimate only — underpowered and ceiling-confounded
+  (see Conditions). Not part of the pre-registered claim structure.
 - **H1 (author-reviewer) — estimation, factory-arm only, not yet
   power-analyzed.** Estimand is the cross-lineage-minus-same-lineage recall
   gap on model-authored bugs (paired per bug). It was not in the original
@@ -263,8 +272,10 @@ Pre-registered claim structure (from the power simulation,
   pooled) for diverse panel vs. self-ensemble, with paired FDR; overlap
   matrix showing which models contribute unique catches.
 - H3 descriptives: per-bug paired recall with its paired FDR, point-only
-  vs. explanatory, within each tier; cross-arm agreement check between
-  mined and factory corpora.
+  vs. explanatory, over the tested (weaker) models; cross-arm agreement
+  check between mined and factory corpora. Mechanism probe: in the
+  explanatory outputs, how often a real bug's location is flagged then
+  reasoned away — and whether point-only recovers those.
 - Contamination sensitivity: recency analysis over commit dates, repo
   popularity, and model release dates; factory-arm bugs are the
   contamination-free comparison set.
