@@ -246,11 +246,14 @@ Pre-registered claim structure (from the power simulation,
   N=50 for a +15pp-or-larger effect; only ~0.56 at +10pp, so the
   confirmatory threshold is declared at +15pp).
 - **Estimation framing: H2 (panel).** Union-level paired tests are
-  underpowered at any feasible mined-arm N (e.g., ≈0.16 power at N=50 for a
-  +10pp panel advantage at moderate discordance); reported as estimates
-  with bootstrapped CIs — union-recall curves, overlap matrices —
-  upgradeable to confirmatory only if pilot-estimated parameters say the
-  power exists (factory-arm scale and/or per-sample analysis).
+  underpowered at any feasible mined-arm N unless the roster is strongly
+  specialized (the diversity model normalizes capability away and sweeps
+  profile dispersion; e.g. ≈0.31 power at N=50 / ≈0.67 at N=150 for an
+  induced +15pp panel advantage, rising to ≈0.87 at N=150 only at a +20pp
+  gap). Reported as estimates with bootstrapped CIs — union-recall curves,
+  overlap matrices — upgradeable to confirmatory only if pilot-estimated
+  parameters say the power exists (factory-arm scale and/or per-sample
+  analysis).
 - **Bonus (not a claim): the prompt×tier interaction.** If the strong tier
   is also run under both prompts, report whether the H3 prompt effect fades
   with capability as an estimate only — underpowered and ceiling-confounded

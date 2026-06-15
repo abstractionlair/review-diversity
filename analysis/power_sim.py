@@ -5,11 +5,16 @@ to fix the claim structure. No API calls; pure Monte Carlo. Seeded and
 committed so the result is reproducible provenance for the writeup.
 
 Hypotheses use the post's numbering:
-  H2 = diversity bonus (panel of k models vs. k samples of the best model).
+  H2 = diversity bonus (panel of k models vs. k samples of one model).
   H3 = point-don't-explain (weak-tier prompt effect; main effect + the
-       prompt x tier interaction).
+       prompt x tier interaction kept only as an optional bonus).
 (H1, author-reviewer independence, has no data path until the factory arm
 exists and is not simulated here.)
+
+Both simulations are existence proofs: they show there is a plausible state
+of the world in which the planned experiment detects the effect at a
+feasible corpus size, and they name the one assumption that, if the real
+world is worse on that axis, breaks it. They are not robustness studies.
 
 Generative models
 -----------------
@@ -24,32 +29,42 @@ Intercepts mu are calibrated numerically so the *marginal* recall of each
 (tier, prompt) cell matches the scenario target; effect sizes are in
 percentage points of marginal recall.
 
-PANEL effect (H2) — we do not model where diversity comes from; we posit
-the joint behavior the McNemar test consumes. Per bug, the panel (k
-distinct models, unioned) and the self-ensemble (k samples of the best
-model, unioned) find the bug via a Gaussian copula with exact marginals
-p_panel, p_self and a tunable LATENT correlation rho:
+PANEL effect (H2) — a mechanistic diversity model. There are N_TYPES
+classes of bug (equally frequent). Each model gets a random profile over
+types, p[m, t] = its chance of catching a type-t bug in one review. The
+profile is then RESCALED so every model has the same unconditional
+single-review recall q = mean_t p[m, t]. That normalization is the whole
+point: all models are equally *capable*, they just differ in *what* they
+are good at, so any panel advantage is pure diversity, not capability.
 
-    u, e_panel, e_self ~ N(0, 1)
-    panel finds iff  sqrt(rho)*u + sqrt(1-rho)*e_panel > t_panel
-    self  finds iff  sqrt(rho)*u + sqrt(1-rho)*e_self  > t_self
-    t set so P(find) = p_panel, p_self exactly (no calibration needed).
+    a[m, t] ~ N(0, dispersion^2)            raw affinity for type t
+    p[m, t] = sigmoid(offset[m] + a[m, t])  offset solved per model so
+                                            mean_t p[m, t] == q exactly
 
-rho is the correlation of the latent scores (a copula / tetrachoric
-parameter), NOT the observed binary correlation of the find outcomes,
-which differs and depends on the marginals. What McNemar actually consumes
-is the discordance: Pr(panel-only) + Pr(self-only). The copula maps rho to
-that discordance; we therefore also report the discordance directly (see
-panel_discordance) so the rho rows can be read in observable terms.
+- Self-ensemble: model 0, run k times (k independent reviews of each bug).
+- Panel: the k pooled models, one review each.
+Both spend the same compute (k reviews); both have the same per-review
+recall q. A bug of type t is found if any review in the setup finds it:
 
-rho is the dial. rho->1: the panel's advantage is *structured* — it
-covers what the self-ensemble misses (panel approaches a superset), so
-disagreement favors the panel; detection then improves but still needs
-enough discordant bugs (power approaches the superset limit, reaching 1
-only as N*gap grows, not from rho alone). rho->0: the advantage is
-noise-like, disagreement near-symmetric, hard to detect. The marginals
-leave rho free; the result hinges on the resulting discordance; the pilot
-estimates the discordance directly.
+    P_self(t)  = 1 - (1 - p[0, t])^k          repetition of one profile
+    P_panel(t) = 1 - prod_m (1 - p[m, t])     union of k distinct profiles
+
+dispersion is the dial. dispersion->0: flat profiles, every model equally
+good at everything, panel == self, no diversity bonus. dispersion large:
+spiky profiles, each model good at a few types and blind elsewhere; the
+panel covers the union while the self-ensemble wastes its repeats on its
+own blind spots. The diversity gap p_panel - p_self is therefore an
+*output* of how specialized the roster is, not a number we dial in. We
+sweep dispersion and report the induced gap and discordance.
+
+Two assumptions lean conservative for H2: repeated reviews of one model are
+drawn independently given its profile (real repeats share blind spots, so
+the self-ensemble would be weaker, the gap larger), and distinct models'
+profiles are drawn independently (if real models share blind spots the
+effective dispersion is lower -- which is exactly the low end of the
+sweep). The real experiment's control is the *best* model, carrying a
+capability edge this model normalizes away; the sim isolates the diversity
+term.
 
 Tests (proxies for the planned mixed-effects analysis)
 ------------------------------------------------------
@@ -87,14 +102,14 @@ PROMPT_SCENARIOS = [
     ("half interaction, +20pp weak / +10pp strong", 0.25, 0.20, 0.65, 0.10),
 ]
 
-# H2 (panel) scenarios: (label, self-ensemble recall, panel recall)
-PANEL_SCENARIOS = [
-    ("null (+0pp)", 0.60, 0.60),
-    ("+10pp", 0.60, 0.70),
-    ("+15pp", 0.60, 0.75),
-]
-# rho = how structured the panel advantage is (0 = noise-like, 1 = superset)
-RHO_GRID = [0.0, 0.3, 0.6, 0.9]
+# H2 (panel) model parameters.
+N_TYPES = 8         # classes of bug (equally frequent)
+Q_SINGLE = 0.20     # uniform single-review recall every model is rescaled to
+PANEL_K = 4         # panel members = self-ensemble samples (matched compute)
+POOL_M = 4          # model pool; panel = whole pool, self = model 0
+# dispersion = logit-scale SD of per-model affinity across bug types; the one
+# diversity dial (0 = no specialization -> no bonus; large = spiky profiles).
+DISPERSION_GRID = [0.0, 1.0, 2.0, 3.0]
 
 
 def sigmoid(x):
@@ -147,37 +162,69 @@ def prompt_power(n_bugs, scenario, n_sims, rng, calib_rng):
     }
 
 
-def panel_power(n_bugs, p_self, p_panel, rho, n_sims, rng):
-    """H2: McNemar power for panel vs. self-ensemble under a Gaussian copula
-    with exact marginals (p_self, p_panel) and correlation rho."""
-    t_self = stats.norm.ppf(1.0 - p_self)
-    t_panel = stats.norm.ppf(1.0 - p_panel)
-    shared = np.sqrt(rho) * rng.standard_normal((n_sims, n_bugs))
-    indep = np.sqrt(1.0 - rho)
-    self_find = (shared + indep * rng.standard_normal((n_sims, n_bugs))) > t_self
-    panel_find = (shared + indep * rng.standard_normal((n_sims, n_bugs))) > t_panel
+def make_profiles(n_sims, dispersion, rng, n_types=N_TYPES, pool=POOL_M,
+                  q=Q_SINGLE):
+    """Per-model affinity profiles, each rescaled to single-review recall q.
+
+    Returns p of shape (n_sims, pool, n_types), values in [0, 1] with
+    mean over types == q for every (sim, model). offset is solved by
+    vectorized bisection so the normalization is exact and capability is
+    held equal across models — only the *shape* of competence varies."""
+    a = rng.standard_normal((n_sims, pool, n_types)) * dispersion
+    lo = np.full((n_sims, pool), -20.0)
+    hi = np.full((n_sims, pool), 20.0)
+    for _ in range(50):
+        mid = 0.5 * (lo + hi)
+        too_low = sigmoid(mid[..., None] + a).mean(axis=2) < q
+        lo = np.where(too_low, mid, lo)
+        hi = np.where(too_low, hi, mid)
+    offset = 0.5 * (lo + hi)
+    return sigmoid(offset[..., None] + a)
+
+
+def panel_power(n_bugs, dispersion, n_sims, rng, n_types=N_TYPES,
+                pool=POOL_M, k=PANEL_K, q=Q_SINGLE):
+    """H2: McNemar power for a k-model panel vs. one model run k times, with
+    capability normalized away so the gap is pure diversity."""
+    p = make_profiles(n_sims, dispersion, rng, n_types, pool, q)
+    types = rng.integers(0, n_types, size=(n_sims, n_bugs))
+    sim = np.arange(n_sims)[:, None]
+    # self-ensemble: model 0, k independent reviews of each bug
+    p_self_bug = p[sim, 0, types]                          # (n_sims, n_bugs)
+    self_find = (rng.random((n_sims, k, n_bugs))
+                 < p_self_bug[:, None, :]).any(axis=1)
+    # panel: models 0..k-1, one review each
+    members = np.arange(k)
+    p_panel_bug = p[sim[:, :, None], members[None, :, None],
+                    types[:, None, :]]                     # (n_sims, k, n_bugs)
+    panel_find = (rng.random((n_sims, k, n_bugs)) < p_panel_bug).any(axis=1)
     b = (panel_find & ~self_find).sum(axis=1)   # panel-only
     c = (~panel_find & self_find).sum(axis=1)   # self-only
     n_disc = b + c
     # Exact McNemar: two-sided binomial on discordant pairs.
-    p = np.minimum(1.0, 2.0 * stats.binom.cdf(np.minimum(b, c), n_disc, 0.5))
-    p = np.where(n_disc == 0, 1.0, p)
-    return float((p < ALPHA).mean())
+    p_val = np.minimum(1.0, 2.0 * stats.binom.cdf(np.minimum(b, c), n_disc, 0.5))
+    p_val = np.where(n_disc == 0, 1.0, p_val)
+    return float((p_val < ALPHA).mean())
 
 
-def panel_discordance(p_self, p_panel, rho, rng, n=2_000_000):
-    """Per-bug discordance the McNemar test actually consumes, given the
-    copula (p_self, p_panel, latent rho). Returns (panel_only, self_only,
-    total) as probabilities — N-independent, observable, unlike rho."""
-    t_self = stats.norm.ppf(1.0 - p_self)
-    t_panel = stats.norm.ppf(1.0 - p_panel)
-    shared = np.sqrt(rho) * rng.standard_normal(n)
-    indep = np.sqrt(1.0 - rho)
-    self_find = (shared + indep * rng.standard_normal(n)) > t_self
-    panel_find = (shared + indep * rng.standard_normal(n)) > t_panel
-    panel_only = float((panel_find & ~self_find).mean())
-    self_only = float((~panel_find & self_find).mean())
-    return panel_only, self_only, panel_only + self_only
+def panel_summary(dispersion, rng, n_sims=200_000, n_types=N_TYPES,
+                  pool=POOL_M, k=PANEL_K, q=Q_SINGLE):
+    """Induced quantities for a dispersion level: ensemble recalls, the
+    diversity gap, and the per-bug discordance McNemar consumes. All are
+    averages over the random profile draws; N-independent and observable."""
+    p = make_profiles(n_sims, dispersion, rng, n_types, pool, q)
+    P_self = 1.0 - (1.0 - p[:, 0, :]) ** k                # (n_sims, n_types)
+    P_panel = 1.0 - np.prod(1.0 - p[:, :k, :], axis=1)    # (n_sims, n_types)
+    p_self = float(P_self.mean())
+    p_panel = float(P_panel.mean())
+    # given profile + type, panel and self outcomes are independent draws
+    panel_only = float((P_panel * (1.0 - P_self)).mean())
+    self_only = float(((1.0 - P_panel) * P_self).mean())
+    return {
+        "p_self": p_self, "p_panel": p_panel, "gap": p_panel - p_self,
+        "panel_only": panel_only, "self_only": self_only,
+        "discordance": panel_only + self_only,
+    }
 
 
 def main():
@@ -200,7 +247,9 @@ def main():
         "params": {
             "alpha": ALPHA, "sims": args.sims, "seed": args.seed,
             "sigma_bug": SIGMA_BUG, "sigma_model": SIGMA_MODEL,
-            "models_per_tier": MODELS_PER_TIER, "rho_grid": RHO_GRID,
+            "models_per_tier": MODELS_PER_TIER,
+            "n_types": N_TYPES, "q_single": Q_SINGLE, "panel_k": PANEL_K,
+            "pool_m": POOL_M, "dispersion_grid": DISPERSION_GRID,
         },
         "h3_prompt": [], "h2_panel": [],
     }
@@ -223,26 +272,27 @@ def main():
             print(f"| {sc[0]} | {metric} | {cells} |")
     print()
 
-    print("## H2 — diversity / panel effect (McNemar; sweeping latent rho)\n")
-    print("rho = latent copula correlation (NOT observed binary correlation).")
-    print("disc = per-bug discordance Pr(panel-only)+Pr(self-only), what McNemar uses.\n")
-    print("| gap | rho | disc | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
-    print("|---|---|---|" + "---|" * len(N_GRID))
-    for label, p_self, p_panel in PANEL_SCENARIOS:
-        for rho in RHO_GRID:
-            panel_only, self_only, disc = panel_discordance(
-                p_self, p_panel, rho, rng)
-            vals = []
-            for n in N_GRID:
-                pw = panel_power(n, p_self, p_panel, rho, args.sims, rng)
-                vals.append(pw)
-                results["h2_panel"].append({
-                    "scenario": label, "rho": rho, "n_bugs": n, "power": pw,
-                    "discordance": disc, "panel_only": panel_only,
-                    "self_only": self_only,
-                })
-            print(f"| {label} | {rho:.1f} | {disc:.2f} | "
-                  + " | ".join(f"{v:.2f}" for v in vals) + " |")
+    print(f"## H2 — diversity / panel effect (McNemar; {POOL_M} models, "
+          f"k={PANEL_K}, {N_TYPES} bug types, single-review recall "
+          f"q={Q_SINGLE})\n")
+    print("dispersion = how specialized each model is (the one diversity dial);")
+    print("gap = induced p_panel - p_self; disc = per-bug discordance "
+          "Pr(panel-only)+Pr(self-only), what McNemar uses.\n")
+    print("| dispersion | p_self | p_panel | gap | disc | "
+          + " | ".join(f"N={n}" for n in N_GRID) + " |")
+    print("|---|---|---|---|---|" + "---|" * len(N_GRID))
+    for disp in DISPERSION_GRID:
+        s = panel_summary(disp, rng)
+        vals = []
+        for n in N_GRID:
+            pw = panel_power(n, disp, args.sims, rng)
+            vals.append(pw)
+            results["h2_panel"].append({
+                "dispersion": disp, "n_bugs": n, "power": pw, **s,
+            })
+        print(f"| {disp:.1f} | {s['p_self']:.2f} | {s['p_panel']:.2f} | "
+              f"{s['gap']:+.2f} | {s['discordance']:.2f} | "
+              + " | ".join(f"{v:.2f}" for v in vals) + " |")
 
     out = Path(__file__).parent / "power_sim_results.json"
     out.write_text(json.dumps(results, indent=2) + "\n")
