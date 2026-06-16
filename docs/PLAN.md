@@ -101,9 +101,10 @@ trajectories on generated tasks: a generator model produces task + test
 suite + reference solution; an implementer works a scripted
 code–test–debug loop with a commit per iteration; the last failing state
 before green is a bug with an exact, by-construction answer key. Zero
-contamination, unbounded N (this is where the power for H2 and the H3
-interaction comes from, if the pilot passes — and the only arm where H1 is
-testable at all), bugs that are real model mistakes rather than planted
+contamination, unbounded N (this is where the scale for H2 comes from, if
+the pilot passes, plus contamination-free confirmation for H3 — and the
+only arm where H1 is testable at all), bugs that are real model mistakes
+rather than planted
 ones. Population caveat (bugs models make on synthetic tasks, reviewed with
 the task statement available) is disclosed and checked via cross-arm
 agreement.
@@ -164,14 +165,10 @@ Crossed over the same corpus:
 - **Model tier**: weak tier (e.g. kimi, glm, grok-fast class) vs. strong
   tier (frontier Claude / GPT / Gemini). Tier is a roster fact, not an H3
   design dimension: H2 uses the strong tier; H3's core runs on the weaker
-  models. Running both prompts on the strong tier too is cheap and yields
-  the prompt×tier interaction (does the prompt effect fade with capability)
-  as a **bonus** — reported as estimation only, not part of the H3 claim or
-  its power, and ceiling-confounded (strong models have little headroom).
-  The mechanism behind H3 (do explanatory reviews flag a location then
-  reason themselves out of it?) is better probed directly in the
-  explanatory outputs than via the interaction. Exact roster pinned at
-  harness-build time.
+  models, comparing the two prompts on those models. The mechanism behind
+  H3 (do explanatory reviews flag a location then reason themselves out of
+  it?) is probed directly in the explanatory outputs, not via a capability
+  interaction. Exact roster pinned at harness-build time.
 
 H2 runs with the explanatory prompt at the strong tier. For H3, every model
 that is tested runs **both** prompts — don't segregate prompt by model,
@@ -254,10 +251,6 @@ Pre-registered claim structure (from the power simulation,
   overlap matrices — upgradeable to confirmatory only if pilot-estimated
   parameters say the power exists (factory-arm scale and/or per-sample
   analysis).
-- **Bonus (not a claim): the prompt×tier interaction.** If the strong tier
-  is also run under both prompts, report whether the H3 prompt effect fades
-  with capability as an estimate only — underpowered and ceiling-confounded
-  (see Conditions). Not part of the pre-registered claim structure.
 - **H1 (author-reviewer) — estimation, factory-arm only, not yet
   power-analyzed.** Estimand is the cross-lineage-minus-same-lineage recall
   gap on model-authored bugs (paired per bug). It was not in the original

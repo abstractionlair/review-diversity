@@ -6,8 +6,8 @@ committed so the result is reproducible provenance for the writeup.
 
 Hypotheses use the post's numbering:
   H2 = diversity bonus (panel of k models vs. k samples of one model).
-  H3 = point-don't-explain (weak-tier prompt effect; main effect + the
-       prompt x tier interaction kept only as an optional bonus).
+  H3 = point-don't-explain (paired point-only vs. explain recall on the
+       tested models).
 (H1, author-reviewer independence, has no data path until the factory arm
 exists and is not simulated here.)
 
@@ -21,14 +21,15 @@ Generative models
 PROMPT effect (H3) — per-review detection is Bernoulli on a logit scale
 with crossed random effects:
 
-    logit P(catch) = mu[tier, prompt] - u_bug + v_model
-    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (shared -> within-bug corr;
-                                    higher = harder, so it enters negatively)
-    v_model ~ N(0, sigma_model^2)   per-model skill within a tier
+    logit P(catch) = mu[prompt] - u_bug + v_model
+    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (higher = harder; shared
+                                    across prompts, so the pairing cancels it)
+    v_model ~ N(0, sigma_model^2)   per-model skill across the tested models
 
 Intercepts mu are calibrated numerically so the *marginal* recall of each
-(tier, prompt) cell matches the scenario target; effect sizes are in
-percentage points of marginal recall.
+prompt matches the scenario target; effect sizes are in percentage points
+of marginal recall. The claim is the main effect: point-only minus explain,
+paired by bug.
 
 PANEL effect (H2) — a mechanistic diversity model. There are N_TYPES
 classes of bug (equally frequent). Each model gets a random profile over
@@ -69,9 +70,8 @@ term.
 
 Tests (proxies for the planned mixed-effects analysis)
 ------------------------------------------------------
-H3 main effect: per bug, d[b] = mean over weak-tier models of
-(Y_point - Y_explain); one-sample t-test of d against 0.
-H3 interaction: x[b] = d_weak[b] - d_strong[b]; t-test against 0.
+H3: per bug, d[b] = mean over the tested models of (Y_point - Y_explain);
+one-sample t-test of d against 0.
 H2: exact McNemar (binomial on discordant pairs) for panel vs. self.
 
 Usage: python analysis/power_sim.py [--sims N] [--seed S]
@@ -89,18 +89,15 @@ from scipy import stats
 ALPHA = 0.05
 N_GRID = [30, 50, 80, 100, 150]
 SIGMA_BUG = 1.2     # logit-scale SD of bug difficulty (override: --sigma-bug)
-SIGMA_MODEL = 0.5   # logit-scale SD of model skill within a tier (--sigma-model)
-MODELS_PER_TIER = 3
+SIGMA_MODEL = 0.5   # logit-scale SD of skill across tested models (--sigma-model)
+N_MODELS = 3        # number of tested models, averaged over per bug
 
-# H3 (prompt) scenarios: (label, weak explain recall, weak point delta pp,
-#                         strong explain recall, strong point delta pp)
+# H3 (prompt) scenarios: (label, explain recall, point delta in pp)
 PROMPT_SCENARIOS = [
-    ("null (no prompt effect)", 0.25, 0.00, 0.65, 0.00),
-    ("full interaction, +10pp", 0.25, 0.10, 0.65, 0.00),
-    ("full interaction, +15pp", 0.25, 0.15, 0.65, 0.00),
-    ("full interaction, +20pp", 0.25, 0.20, 0.65, 0.00),
-    ("half interaction, +15pp weak / +7.5pp strong", 0.25, 0.15, 0.65, 0.075),
-    ("half interaction, +20pp weak / +10pp strong", 0.25, 0.20, 0.65, 0.10),
+    ("null (+0pp)", 0.25, 0.00),
+    ("+10pp", 0.25, 0.10),
+    ("+15pp", 0.25, 0.15),
+    ("+20pp", 0.25, 0.20),
 ]
 
 # H2 (panel) model parameters.
@@ -131,38 +128,28 @@ def calibrate_mu(target, noise_sd, rng, n=400_000):
 
 
 def prompt_power(n_bugs, scenario, n_sims, rng, calib_rng):
-    """H3: weak-tier main effect and prompt x tier interaction."""
-    _, base_w, pp_w, base_s, pp_s = scenario
+    """H3: paired point-only vs. explain main effect over the tested models."""
+    _, base, delta = scenario
     noise_sd = np.hypot(SIGMA_BUG, SIGMA_MODEL)
-    # mu[tier, prompt]; tier 0 = weak, 1 = strong; prompt 0 = explain, 1 = point
+    # mu[prompt]; prompt 0 = explain, 1 = point
     mu = np.array([
-        [calibrate_mu(base_w, noise_sd, calib_rng),
-         calibrate_mu(base_w + pp_w, noise_sd, calib_rng)],
-        [calibrate_mu(base_s, noise_sd, calib_rng),
-         calibrate_mu(base_s + pp_s, noise_sd, calib_rng)],
+        calibrate_mu(base, noise_sd, calib_rng),
+        calibrate_mu(base + delta, noise_sd, calib_rng),
     ])
-    difficulty = rng.standard_normal((n_sims, n_bugs, 1, 1, 1)) * SIGMA_BUG
-    skill = rng.standard_normal((n_sims, 1, 2, MODELS_PER_TIER, 1)) * SIGMA_MODEL
-    # difficulty lowers the catch probability; skill raises it (both mean-zero,
-    # so the sign on difficulty is cosmetic for the result but reads correctly)
-    logit = mu[None, None, :, None, :] - difficulty + skill
+    difficulty = rng.standard_normal((n_sims, n_bugs, 1, 1)) * SIGMA_BUG
+    skill = rng.standard_normal((n_sims, 1, N_MODELS, 1)) * SIGMA_MODEL
+    # difficulty lowers the catch probability, skill raises it (both mean-zero)
+    logit = mu[None, None, None, :] - difficulty + skill
     y = rng.random(logit.shape) < sigmoid(logit)
-    # d: (sims, bugs, tier) — per-bug point-minus-explain, averaged over models
-    d = (y[..., 1].astype(float) - y[..., 0]).mean(axis=3)
-
-    def t_power(x):
-        m = x.mean(axis=1)
-        sd = x.std(axis=1, ddof=1)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            t = m / (sd / np.sqrt(n_bugs))
-        p = 2.0 * stats.t.sf(np.abs(t), df=n_bugs - 1)
-        p = np.where(np.isfinite(p), p, 1.0)
-        return float((p < ALPHA).mean())
-
-    return {
-        "interaction": t_power(d[:, :, 0] - d[:, :, 1]),
-        "weak_main": t_power(d[:, :, 0]),
-    }
+    # per-bug point-minus-explain, averaged over the tested models
+    d = (y[..., 1].astype(float) - y[..., 0]).mean(axis=2)   # (sims, bugs)
+    m = d.mean(axis=1)
+    sd = d.std(axis=1, ddof=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = m / (sd / np.sqrt(n_bugs))
+    p = 2.0 * stats.t.sf(np.abs(t), df=n_bugs - 1)
+    p = np.where(np.isfinite(p), p, 1.0)
+    return float((p < ALPHA).mean())
 
 
 def make_profiles(n_sims, dispersion, rng, n_types=N_TYPES, pool=POOL_M,
@@ -250,7 +237,7 @@ def main():
         "params": {
             "alpha": ALPHA, "sims": args.sims, "seed": args.seed,
             "sigma_bug": SIGMA_BUG, "sigma_model": SIGMA_MODEL,
-            "models_per_tier": MODELS_PER_TIER,
+            "n_models": N_MODELS,
             "n_types": N_TYPES, "q_single": Q_SINGLE, "panel_k": PANEL_K,
             "pool_m": POOL_M, "dispersion_grid": DISPERSION_GRID,
         },
@@ -260,19 +247,18 @@ def main():
     print(f"# Power simulation ({args.sims} sims/cell, alpha={ALPHA}, "
           f"sigma_bug={SIGMA_BUG}, sigma_model={SIGMA_MODEL})\n")
 
-    print("## H3 — prompt effect (2x2 prompt x tier; weak base 25%, strong 65%)\n")
-    print("| scenario | metric | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
-    print("|---|---|" + "---|" * len(N_GRID))
+    print("## H3 — prompt effect (paired point-only vs. explain; base recall "
+          "25%)\n")
+    print("| effect | " + " | ".join(f"N={n}" for n in N_GRID) + " |")
+    print("|---|" + "---|" * len(N_GRID))
     for sc in PROMPT_SCENARIOS:
-        rows = {"interaction": [], "weak_main": []}
+        vals = []
         for n in N_GRID:
-            r = prompt_power(n, sc, args.sims, rng, calib_rng)
-            rows["interaction"].append(r["interaction"])
-            rows["weak_main"].append(r["weak_main"])
-            results["h3_prompt"].append({"scenario": sc[0], "n_bugs": n, **r})
-        for metric, vals in rows.items():
-            cells = " | ".join(f"{v:.2f}" for v in vals)
-            print(f"| {sc[0]} | {metric} | {cells} |")
+            pw = prompt_power(n, sc, args.sims, rng, calib_rng)
+            vals.append(pw)
+            results["h3_prompt"].append(
+                {"scenario": sc[0], "n_bugs": n, "power": pw})
+        print(f"| {sc[0]} | " + " | ".join(f"{v:.2f}" for v in vals) + " |")
     print()
 
     print(f"## H2 — diversity / panel effect (McNemar; {POOL_M} models, "
