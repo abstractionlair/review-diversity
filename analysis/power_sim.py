@@ -21,8 +21,9 @@ Generative models
 PROMPT effect (H3) — per-review detection is Bernoulli on a logit scale
 with crossed random effects:
 
-    logit P(catch) = mu[tier, prompt] + u_bug + v_model
-    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (shared -> within-bug corr)
+    logit P(catch) = mu[tier, prompt] - u_bug + v_model
+    u_bug   ~ N(0, sigma_bug^2)     bug difficulty (shared -> within-bug corr;
+                                    higher = harder, so it enters negatively)
     v_model ~ N(0, sigma_model^2)   per-model skill within a tier
 
 Intercepts mu are calibrated numerically so the *marginal* recall of each
@@ -140,9 +141,11 @@ def prompt_power(n_bugs, scenario, n_sims, rng, calib_rng):
         [calibrate_mu(base_s, noise_sd, calib_rng),
          calibrate_mu(base_s + pp_s, noise_sd, calib_rng)],
     ])
-    u = rng.standard_normal((n_sims, n_bugs, 1, 1, 1)) * SIGMA_BUG
-    v = rng.standard_normal((n_sims, 1, 2, MODELS_PER_TIER, 1)) * SIGMA_MODEL
-    logit = mu[None, None, :, None, :] + u + v
+    difficulty = rng.standard_normal((n_sims, n_bugs, 1, 1, 1)) * SIGMA_BUG
+    skill = rng.standard_normal((n_sims, 1, 2, MODELS_PER_TIER, 1)) * SIGMA_MODEL
+    # difficulty lowers the catch probability; skill raises it (both mean-zero,
+    # so the sign on difficulty is cosmetic for the result but reads correctly)
+    logit = mu[None, None, :, None, :] - difficulty + skill
     y = rng.random(logit.shape) < sigmoid(logit)
     # d: (sims, bugs, tier) — per-bug point-minus-explain, averaged over models
     d = (y[..., 1].astype(float) - y[..., 0]).mean(axis=3)
