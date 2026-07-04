@@ -6,10 +6,11 @@ Implementers: `openai/gpt-5.5` (frontier), `anthropic/claude-haiku-4.5`
 (mid), `moonshotai/kimi-k2.5` (weak). Temp 0.8 (gen) / 0.7 (impl),
 `--n 6` per generator, `--max-iters 8`.
 
-## Headline: the trajectory-harvest premise failed. Decisive NO-GO as specced.
+## Headline: the easy-task trajectory harvest failed in this pilot.
 
-The factory assumes implementers take several commits to reach green,
-leaving buggy intermediate states to harvest. They don't.
+The pilot configuration assumed implementers would often take several
+commits to reach green, leaving buggy intermediate states to harvest. In
+this run, on these generated tasks, they mostly did not.
 
 | Implementer tier | runs | one-shot success | multi-commit (≥2, success) | non-success |
 |---|---|---|---|---|
@@ -22,66 +23,83 @@ leaving buggy intermediate states to harvest. They don't.
 the spec's decision band (multi-commit yield ≥ 30% on at least one tier),
 this fails by a wide margin: best tier 12.5%, two tiers at 0%.
 
-### Why, and why the obvious fix won't work
+This is a NO-GO for this exact micro-pilot design: generate short tasks,
+ask reachable implementers to solve from scratch, and harvest debugging
+trajectories. It is not by itself a general verdict on model-authored bug
+factories.
 
-The generated tasks are too easy for every implementer in reach. The
-load-bearing detail: **even kimi-k2.5 (the weak tier) one-shots them.**
-So "use weaker implementers" is not an available lever — the binding
-constraint is task difficulty, and one-shot generation at temp 0.8 does
-not produce tasks hard enough to force a debugging loop in any roster
-model. This is exactly the failure mode the pilot existed to detect,
-caught for a few dollars before any scaling.
+### Likely failure mode, with caveats
+
+The generated tasks appear too easy for the tested implementer roster. The
+load-bearing detail is that even `moonshotai/kimi-k2.5` one-shot nearly all
+tasks in this sample. That makes "just use a weaker implementer" a poor
+next default, but this pilot did not test harder generation prompts,
+larger/messier tasks, partial/buggy seeds, deliberately constrained
+implementer context, or alternative harvesting rules. The result should be
+read as evidence that the first trajectory recipe was too easy, not that
+trajectory-based factories are impossible.
 
 ## The unexpected ore: generation rejects
 
 Coherence: **8 of 12 bundles passed the gates (67%); 4 rejected**, all on
-gate 2 (reference solution fails its own test suite). Two of the four are
-clean single-bug candidates:
+gate 2 (reference solution fails its own test suite). These rejects are not
+uniform. A quick post-pilot inspection suggests failed-test count is a bad
+proxy for quality:
 
-- `t3-gpt-5.5` — version-string parser, reference fails 1 of 12 tests
-  (missing `ValueError` on invalid input).
-- `t4-gpt-5.5` — CSV parser, reference fails 7 of 13 (quoting/delimiter
-  edge cases — borderline, multi-defect).
-- `t1`, `t2` (sonnet) — references fail 2/12 and 24/31; the latter is a
-  wreck, not a bug.
+- `t1-claude-sonnet-4.6` — likely test/oracle corruption, including
+  contradictory assertions.
+- `t2-claude-sonnet-4.6` — despite 24 failing tests, plausibly one local
+  parser bug: the numeric-token branch returns `float(tok)` without
+  consuming the token.
+- `t3-gpt-5.5` — low failing-test count, but likely task/test ambiguity:
+  the task permits hyphens in build metadata while a test rejects
+  `1.0+build-rc`.
+- `t4-gpt-5.5` — despite 7 failing tests, plausibly one local bug: the
+  CSV parser builds `fields` and never returns it.
 
 These buggy *references* are real model mistakes with the same
-zero-contamination property as trajectory bugs, and they come with a
-known failing test pointing at the defect. **Generation-reject yield
-(~17% of bundles, and the few-failing-test subset is cleaner) exceeds
-trajectory yield (~4%).** The factory's actual product is buggy first-
-draft references, not debugging trajectories.
+zero-contamination property as trajectory bugs, and they come with known
+failing tests. They still need the same bridge the original spec required:
+task/test consistency checks, a repair-to-green diff, blinded
+detectability screening, curated answer-key spans, and smoke-review
+calibration. The most useful follow-up is not "few failing tests only";
+it is to repair the rejects and classify whether each repair is single-bug,
+visible from task + code, and reviewer-detectable.
 
 ## Other metrics (thin, given near-zero harvest)
 
 - Cost: low single-digit dollars for 12 generations + 24 trajectories.
-- One-shot rate is itself a finding for the experiment proper: on these
-  tasks, model tier did not separate on solve-in-one-shot (23/24 across
-  frontier/mid/weak alike) — consistent with the tasks sitting below all
-  three tiers' ceiling.
+- One-shot rate is itself a finding for this pilot's task distribution:
+  model tier did not separate on solve-in-one-shot (23/24 across
+  frontier/mid/weak alike), consistent with these tasks sitting below all
+  three tested tiers' ceiling.
 - Screening, diversity, smoke-recall, contract-completeness, bias-probe:
   not computed — only 1 harvested bug, insufficient to populate them.
 
 ## Recommendation
 
-NO-GO on the factory **as specified** (debugging-trajectory harvest).
-Two live options, decision deferred to Scott (2026-06-12, open):
+NO-GO on the factory **as specified** (easy generated tasks plus
+from-scratch debugging-trajectory harvest). This is not a NO-GO on the
+factory arm generally. Live follow-ups, decision deferred to Scott:
 
-1. **Pivot to reference-reject harvesting.** Seed `implement.py` from the
-   buggy reference; the repair diff to green is the answer key. Promotes
-   the gate-2 rejects from discarded waste to the primary bug source.
-   Requires: an `implement.py --seed-reference` mode, harvest support for
-   repair runs, an eligibility rule (low failing-test count, e.g. ≤2),
-   an `origin: reference-reject` vs `origin: trajectory` tag, and a quick
-   referee pass since it changes the corpus population. Optionally add a
-   harder-task generation knob to test whether trajectories ever yield.
-2. **Shelve the factory arm.** Lean the corpus on the 330 mined
-   candidates alone (mined-arm target grows toward ~100 per the power
-   sim), and report this pilot as a clean negative result in the writeup.
+1. **Reference-reject mini-pilot.** Seed `implement.py` from the buggy
+   reference; the repair diff to green is evidence for the answer key.
+   Requires: `origin: reference-reject`, repair-run metadata, committed
+   buggy/fixed artifacts that do not depend on ignored nested repos,
+   task/test consistency screening, and the usual blinded detectability
+   pass. Eligibility should be based on repair/locality/screening, not raw
+   failing-test count.
+2. **Harder-trajectory mini-pilot.** Change the generation distribution
+   before concluding trajectories are unworkable: larger tasks, more
+   interacting requirements, stateful APIs, partial existing code, or
+   prompts tuned for realistic edge-case omissions.
+3. **Shelve only if both follow-ups fail.** If neither model-authored path
+   produces usable, reviewable bugs, lean on the mined arm and report the
+   factory attempts as negative/diagnostic results.
 
-Either way this is a genuine, publishable finding: a debugging-trajectory
-bug factory collapses because current models one-shot easy tasks, and the
-bugs were hiding in the generation failures that were being discarded.
+Either way this pilot is useful: it falsifies one cheap trajectory recipe,
+shows that generator rejects contain signal, and narrows the next factory
+experiment. It does not settle the broader factory question.
 
 ## Provenance
 
