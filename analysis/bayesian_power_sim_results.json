@@ -1,0 +1,65 @@
+{
+  "params": {
+    "sims": 4000,
+    "seed": 20260610,
+    "prior_sd": 1.0,
+    "base_recall": 0.25,
+    "point_recall": 0.4,
+    "big_enough_or": 2.0,
+    "ci_mass": 0.95,
+    "sigma_bug": 1.2,
+    "sigma_model": 0.5,
+    "n_models": 3
+  },
+  "null_check": {
+    "power_direction": 0.04375,
+    "power_effect": 0.01075,
+    "power_and": 0.01025,
+    "mean_n_split": 44.05475,
+    "mean_w": 22.08525,
+    "true_delta": 0.001460886938054351,
+    "true_or": 1.0014619545532022
+  },
+  "h3_bayesian": [
+    {
+      "n_bugs": 30,
+      "power_direction": 0.638,
+      "power_effect": 0.64525,
+      "power_and": 0.614,
+      "mean_n_split": 31.908,
+      "mean_w": 22.68925,
+      "true_delta": 0.8984459784940524,
+      "true_or": 2.455783803437913
+    },
+    {
+      "n_bugs": 50,
+      "power_direction": 0.864,
+      "power_effect": 0.70575,
+      "power_and": 0.7055,
+      "mean_n_split": 53.30925,
+      "mean_w": 37.8195,
+      "true_delta": 0.9040205315323615,
+      "true_or": 2.4695119290320777
+    },
+    {
+      "n_bugs": 80,
+      "power_direction": 0.97625,
+      "power_effect": 0.79575,
+      "power_and": 0.79575,
+      "mean_n_split": 85.2395,
+      "mean_w": 60.67475,
+      "true_delta": 0.8997787685445127,
+      "true_or": 2.4590590297669253
+    },
+    {
+      "n_bugs": 100,
+      "power_direction": 0.99075,
+      "power_effect": 0.81175,
+      "power_and": 0.81175,
+      "mean_n_split": 106.78375,
+      "mean_w": 75.86825,
+      "true_delta": 0.8989349440663474,
+      "true_or": 2.456984890792046
+    }
+  ]
+}
