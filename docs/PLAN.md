@@ -79,7 +79,7 @@ formal tracking on either system anyway.
 
 Two arms, analyzed separately with a cross-arm agreement check:
 
-**Mined arm** (spec: `specs/proposed/corpus.md`). Real bugs from public
+**Mined arm** (spec: `specs/done/corpus.md`). Real bugs from public
 OSS repos: mine small, single-concern fix commits; the parent commit is
 the buggy state. The answer key is **curator-recorded bug-location spans**
 — fix hunks are evidence for that judgment, not the key itself, because
@@ -95,7 +95,7 @@ small enough to inline (single file or a small set), and genuinely a bug
 (not a refactor labeled "fix"). Each accept also records a bug-type tag
 for stratified reporting.
 
-**Factory arm** (pilot spec: `specs/proposed/bug-factory-pilot.md`,
+**Factory arm** (pilot spec: `specs/done/bug-factory-pilot.md`,
 go/no-go pending pilot). Bugs harvested from implementer-model debugging
 trajectories on generated tasks: a generator model produces task + test
 suite + reference solution; an implementer works a scripted
@@ -333,7 +333,7 @@ post. Deliberately does *not* reuse the study's executor/IR — standaloneness
 is the point. The compute-matched-baseline discipline is inherited from the
 study's design; findings here feed back as input to it.
 
-## Repo shape
+## Repo shape (target layout — several entries are planned, not yet present)
 
 ```
 corpus/    bug tuples + fetch script + curation notes

@@ -1,8 +1,9 @@
 # Review Diversity
 
 Experiment + blog post: do diverse multi-model review panels beat
-compute-matched self-ensembles (H1), and do weaker models review better when
-asked to point without explaining (H2)?
+compute-matched self-ensembles (H2), and do weaker models review better when
+asked to point without explaining (H3)? (H1: author≠reviewer independence —
+numbering per README/PLAN.)
 
 Read `docs/PLAN.md` first — it is the authoritative design. Current phase
 and next actions live there until a status file is warranted.

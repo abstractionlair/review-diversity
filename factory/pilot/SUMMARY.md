@@ -103,7 +103,7 @@ experiment. It does not settle the broader factory question.
 
 ## Provenance
 
-Trajectories: `factory/pilot/runs/` (24 dirs, git history + `meta.jsonl`
+Trajectories: `factory/pilot/runs-bundles/` (24 git bundles + `meta.jsonl`
 per run). Rejects: `factory/pilot/tasks/_rejected/` (4, with `gate.json`).
 Harvest: `factory/pilot/harvest.jsonl` (1 record). Driver:
 `factory/run_pilot.sh`.
