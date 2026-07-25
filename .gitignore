@@ -11,3 +11,4 @@ factory/pilot/runs/
 docs/notes/
 docs/posts/
 .claude/
+scripts/refresh-live.sh
