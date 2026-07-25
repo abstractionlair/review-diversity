@@ -148,7 +148,11 @@ Crossed over the same corpus:
   exist on the mined arm (human author).
 - **Ensemble structure** (H2): cross-lineage panel of k models (distinct
   family trees) vs. k independent samples of the best single model, at
-  matched call count. k = 3 initially. "Diversity" in practice converged
+  matched call count. k = 3 initially. [Note 2026-07-26: panel size is an
+  open, pilot-informed decision — this section says k = 3, the open-questions
+  list says 3 vs 5, and the committed power simulation ran k = 4, so the
+  committed power evidence analyzes neither stated choice. The power
+  analysis will be redone at the chosen k before registration.] "Diversity" in practice converged
   on *lineage* diversity; the claim is about family trees, not checkpoints.
   "Best model" is pre-registered from external benchmarks before any
   collection — never selected on this experiment's own data
