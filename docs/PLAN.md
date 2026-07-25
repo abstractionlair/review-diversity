@@ -364,8 +364,8 @@ readers); native APIs as fallback if routing variance becomes a problem.
 4. **Collection.** Full corpus × full grid. Results committed.
 5. **Analysis + writeup.** analyze.py figures; results posts; repo made
    public and linked. (Posting starts earlier: the design + power post
-   and the factory-pilot post precede collection — see
-   docs/posts/.)
+   and the factory-pilot post precede collection —
+   drafts kept private until published.)
 
 Each phase gets a spec in `specs/` before implementation, per dev-workflow.
 

@@ -103,7 +103,7 @@ repository. What exists so far:
   pivoted to a reference-reject recipe — harvesting generator reference
   solutions that fail their own test suites — with H1 living or dying on
   some factory variant proving viable.
-- Blog-post drafts ([docs/posts/](docs/posts/)), restructured into a
+- Blog-post drafts (kept out of the public repo for now), restructured into a
   planned three-post series with the design post first. None published yet;
   publication of the design post is what stamps the pre-registration.
 

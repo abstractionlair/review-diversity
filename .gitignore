@@ -6,3 +6,8 @@ __pycache__/
 # fresh repo per trajectory) — not committable as content. Provenance kept
 # via factory/pilot/harvest.jsonl, SUMMARY.md, and the task/_rejected bundles.
 factory/pilot/runs/
+
+# Private working material — kept local, deliberately out of the public repo
+docs/notes/
+docs/posts/
+.claude/

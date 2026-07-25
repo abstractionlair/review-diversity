@@ -1,5 +1,5 @@
-"""Power simulation for the H3 Bayesian counting rule (post 2, docs/posts/
-2026-07-bayesian-analysis.md).
+"""Power simulation for the H3 Bayesian counting rule (post 2 of the planned
+series; draft kept in private working notes).
 
 The frequentist power sim (analysis/power_sim.py) reports 0.87 at N=50 for
 a paired t-test on the +15pp scenario. Post 2 carries that number over for
@@ -13,7 +13,7 @@ This script runs that simulation. It reuses the exact H3 generative model
 from power_sim.py (same sigma_bug, sigma_model, N_MODELS, same calibrated
 marginal recalls) so the comparison is apples to apples -- only the test
 statistic changes, from a paired t-test on per-bug contrasts to the
-counting rule the post derives in docs/notes/h3-bayesian.md section 3:
+counting rule the post series derives (derivation in private working notes):
 
     p(delta_bar | D) ~ p(delta_bar) * sigma(delta_bar)^w * (1-sigma(delta_bar))^(n-w)
 
@@ -42,8 +42,8 @@ significance test. A CI-excludes-1 criterion has power -> 1 as N grows for
 any nonzero true effect. A fixed-threshold criterion (median >= 2)
 evaluated AT that threshold does not: as N grows the posterior
 concentrates on the true value and the median clears 2 only about half the
-time, however large the corpus. See docs/notes/bayesian-power-walkthrough.md
-for a diagnostic run confirming this (power_effect pinned near ~0.47-0.50
+time, however large the corpus. A diagnostic walkthrough (private working notes) confirms this
+(power_effect pinned near ~0.47-0.50
 from N=50 out to N=2000 when the true per-cell OR is pinned exactly at 2).
 
 Homogeneous-effect note: power_sim.py's H3 generative model already gives
@@ -165,7 +165,7 @@ def main():
 
     # Type-I sanity check: null effect should send power_direction to ~alpha
     # analogue (~0.05), mirroring the exercise-1 check in
-    # docs/notes/power-walkthrough.md for the frequentist sim.
+    # the frequentist sim's walkthrough (private working notes).
     null = bayesian_power(50, BASE_RECALL, BASE_RECALL, args.sims, rng,
                            calib_rng, args.prior_sd)
     print(f"Null check (delta=0, N=50): power_direction="
