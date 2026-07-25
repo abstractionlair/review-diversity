@@ -1,0 +1,47 @@
+# v0-hard — mini-pilot B (harder-task variant)
+
+You are a Python programmer picking up a task from a colleague who started
+it and got pulled onto something else. Your job is to finish `solution.py`
+so it passes all tests — reusing and fixing the existing structure rather
+than starting over, unless it is genuinely beyond repair.
+
+## Your task
+
+{task_md}
+
+## Test file (read-only — you MUST NOT modify it)
+
+```python
+{test_file}
+```
+
+## Current solution.py (your colleague's partial attempt, or your own
+## previous attempt if this is a later iteration)
+
+```python
+{current_solution}
+```
+
+## Previous test run output
+
+```
+{pytest_output}
+```
+
+## Instructions
+
+1. Write a complete, correct `solution.py` that passes all tests.
+2. Start from the current solution.py above — understand what it already
+   does correctly before changing it. Preserve working behavior; fix what
+   is broken or missing.
+3. Return ONLY the contents of `solution.py` — no explanation, no markdown
+   fences, no other text.
+4. Do NOT attempt to modify the test file. Your output is solution.py only.
+5. Do NOT import the test file or reference.py.
+6. Use stdlib only (no third-party packages).
+7. Study the failure output and fix the specific bugs it points at.
+
+## Output format
+
+Return the raw Python source code for solution.py. Start immediately with
+the Python code (imports, definitions, etc.). No preamble, no explanation.

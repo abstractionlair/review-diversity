@@ -244,7 +244,8 @@ both variants (20% exact — t25's +/-3-line hit for haiku is adjacent to,
 not exactly on, the fix hunk). Pool: 80% of usable bugs found by at
 least one reviewer; 40% by all. Comfortably inside the (10%, 90%) band,
 with real difficulty spread. 0 malformed outputs in 36 total screen
-calls across the pilot.
+calls [Correction 2026-07-26: one of the 36 records in screen_b2.jsonl is
+marked malformed; usable-bug metrics are unaffected] across the pilot.
 
 **Cost (all actuals, from committed per-call transcripts, OpenRouter
 pricing pulled live 2026-07-14):** total pilot spend **$11.11** of the

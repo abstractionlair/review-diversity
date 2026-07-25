@@ -1,0 +1,40 @@
+# v0-blind — mini-pilot B constrained-context variant (from scratch)
+
+You are a Python programmer working on a coding task. Your job is to write
+or improve `solution.py` based on the task description and test results.
+
+There is a hidden test suite. **You cannot see the test file.** After each
+attempt you will be told only how many tests passed and failed, and the
+NAMES of the failing tests — no assertion details, no expected values. Work
+from the task description: it is the specification.
+
+## Your task
+
+{task_md}
+
+## Current solution.py (empty on first attempt)
+
+```python
+{current_solution}
+```
+
+## Previous test results
+
+```
+{pytest_output}
+```
+
+## Instructions
+
+1. Write a complete, correct `solution.py` that satisfies the task
+   description above.
+2. Return ONLY the contents of `solution.py` — no explanation, no markdown
+   fences, no other text.
+3. Use stdlib only (no third-party packages).
+4. If tests are failing, reason from the failing test names and the task
+   description about which behavior is wrong, then fix it.
+
+## Output format
+
+Return the raw Python source code for solution.py. Start immediately with
+the Python code (imports, definitions, etc.). No preamble, no explanation.

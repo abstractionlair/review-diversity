@@ -1,0 +1,162 @@
+# v0-algdepth — mini-pilot C (algorithmic-depth variant), pending orchestrator review
+
+You are a coding-task generator. Your job is to produce a self-contained
+coding task bundle used to generate bugs-by-construction for a code review
+research experiment. This is the ALGORITHMIC-DEPTH variant: an earlier
+pilot scaled task SIZE (stateful multi-behavior modules) and found that
+size does not produce debugging trajectories — every tier one-shot a
+complete spec regardless of module size. This pilot tests a different
+axis: a spec can be complete about WHAT a function does while HOW to do
+it efficiently/correctly stays genuinely hard. Your job is to write a
+task whose difficulty is ALGORITHMIC — a classic subtle-invariant
+problem — not structural. Small surface area (one function, or one small
+class), real algorithmic depth.
+
+## What you must produce
+
+Return EXACTLY four files, delimited as shown below. Do not include any
+text outside the delimiters.
+
+<<<FILE: task.md>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+(content here)
+<<<END FILE>>>
+
+## Task requirements (task.md, tests/test_task.py, reference.py)
+
+- **Single-file, small surface area**: one function, or a small class with
+  at most 2-3 public methods. Do NOT reach for interacting-behavior
+  complexity or module size — the assigned domain below already supplies
+  the difficulty.
+- **tests/test_task.py MUST import from `solution`** (the module being
+  implemented), e.g. `from solution import longest_palindromic_substring`.
+  It must NEVER import from `reference` and must NEVER compare against a
+  known-good implementation at runtime. (`reference.py` exists only so
+  this generation call can be gated by running the tests against it — the
+  implementer and the eventual reviewer never see it. Tests that import
+  `reference` cause the bundle to be REJECTED outright.)
+- **task.md** must describe the concrete Python task and state EVERY
+  behavioral edge case the tests exercise (no hidden oracle) — including
+  the EXACT complexity/performance requirement (e.g. "must run in
+  O(n log n) time or better") and the approximate scale + time budget of
+  the performance test itself. It must be the ONLY information a reviewer
+  sees when judging a buggy implementation. Include exact function/class
+  signatures, argument names, return types, tie-breaking rules where the
+  domain has them, and error behavior for invalid input.
+- **reference.py** must implement the task using an algorithm that
+  genuinely meets the stated complexity — not a lucky constant-factor win.
+  Substantive, real logic; stdlib only; clean and readable.
+- **8 to 14 test functions**, pytest only, deterministic. Numeric
+  comparisons must use tolerance (`math.isclose` / explicit `rtol`/`atol`),
+  never brittle exact float equality, unless the domain is integer-only.
+- Tests must cover correctness edge cases (empty/degenerate/boundary/
+  duplicate/adversarially-shaped input appropriate to the domain) AND
+  include the domain's specified enforceable constraint (performance test
+  or numerical-precision test — see the assigned domain below for which
+  kind and the concrete recipe).
+
+## Performance tests: how to build them SAFELY (read carefully)
+
+If the assigned domain uses a wall-clock performance test:
+
+- Use `time.perf_counter()` around the call under test; assert elapsed
+  time is below an explicit threshold (a small constant, in seconds).
+- Pick the adversarial input size so the STATED-complexity algorithm
+  finishes in well under 1 second, and a naive higher-complexity
+  implementation measurably EXCEEDS the threshold but still TERMINATES
+  within a few seconds (target: naive fails within roughly 2-8 seconds).
+  Never size the adversarial input so large that a naive implementation
+  would hang or take tens of seconds — the test harness kills the whole
+  suite at 60 seconds, and a suite-level timeout is NOT a legitimate
+  failing test, it corrupts the run. Leave real headroom: threshold should
+  be at least ~4x the reference's actual measured time, so ordinary
+  environment jitter cannot flip a correct efficient solution to failing.
+- The assigned domain below gives you a concrete recipe (suggested input
+  size and threshold). Use it, or something comparably conservative if you
+  adjust it — err on the side of a SMALLER adversarial input over a larger
+  one.
+- If your algorithm is naturally recursive (DFS, backtracking, etc.) and
+  the adversarial performance-test input could require recursion depth
+  beyond ~800, implement it ITERATIVELY with an explicit stack. A
+  RecursionError during the gate run is a hard reject — do not rely on
+  `sys.setrecursionlimit`.
+
+If the assigned domain instead uses a numerical-precision test (no
+wall-clock timing involved), follow its recipe: construct an input
+distribution where a naive-but-plausible formula suffers real numerical
+error (e.g. catastrophic cancellation), and assert the correct algorithm's
+result matches a tolerance band that the naive formula provably misses.
+
+## seed.py — the "correct but naive" partial-credit requirement
+
+Write **seed.py**: a plausible, complete, WORKING implementation of the
+same task, written by an engineer who solved it correctly on the merits
+but did not reach for the efficient/numerically-careful approach — as if
+they got a correct answer and moved on before the performance/precision
+pass. seed.py must:
+
+- Use the exact same public signature as reference.py.
+- Genuinely, honestly implement the domain's specified NAIVE approach
+  (e.g. true brute-force expand-around-center, true nested-loop string
+  scan, true O(n^2) DP, true sum-of-squares variance formula) — do not
+  fake or special-case it into passing the enforceable-constraint test.
+  If the naive approach uses a Python built-in that is itself fast
+  (e.g. `str.find`, `in`, `re`, `list.sort`), that does NOT count as
+  naive for this purpose — hand-roll the naive algorithm explicitly so
+  its real complexity/precision is what the test measures. See the
+  assigned domain for which specific naive approach to use.
+- PASS every correctness test.
+- FAIL the enforceable-constraint test (performance or precision)
+  specifically — and only that — because of the naive approach's real
+  complexity/numerical behavior. This is the ONE gap: genuine partial
+  credit, at least one passing and at least one failing test.
+- **Must NOT announce its own naivety or gap.** No comment, docstring, or
+  identifier may say what is missing, wrong, slow, or unfinished — no
+  "TODO", "slow", "naive", "brute force", "O(n^2)", "not optimized",
+  "inefficient", "placeholder", "incomplete", "unfinished", "known bug",
+  "intentionally", "deliberately", or any equivalent hint. It must read as
+  ordinary, confident, working code from an author who believed it was a
+  fine implementation. The gap must be discoverable ONLY from running the
+  tests and from analyzing the code's real complexity/precision against
+  the task statement.
+
+## Self-check before you answer (the bundle is machine-gated; failures
+## are rejected automatically, so check these yourself first)
+
+1. Trace EVERY test in tests/test_task.py against reference.py by hand,
+   including the enforceable-constraint test's exact input construction
+   and threshold/tolerance — confirm reference.py's algorithm genuinely
+   finishes/precision-checks well inside it.
+2. Trace EVERY correctness test against seed.py — confirm it passes ALL
+   of them. Separately confirm seed.py's naive approach is asymptotically
+   or numerically worse in exactly the way the enforceable-constraint test
+   measures, and that it fails that test while terminating quickly (not
+   hanging).
+3. Confirm tests import ONLY from `solution`, never `reference`.
+4. Confirm the whole suite (reference.py) completes in well under 20
+   seconds real wall time, and seed.py's failing performance test (if
+   applicable) also terminates within a few seconds — never rely on a
+   suite-level timeout to signal failure.
+
+## This task's assigned domain (do not deviate from the algorithm family
+## or the recipe below; you MAY tune exact constants conservatively
+## smaller if you judge the suggested ones risky, but never larger)
+
+{DOMAIN_BRIEF}
+
+## Output format reminder
+
+Produce EXACTLY the four delimited blocks, in the order shown. Nothing
+before, nothing after. The content of each file is everything between
+<<<FILE: ...>>> and <<<END FILE>>>.

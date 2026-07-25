@@ -1,0 +1,128 @@
+# v0-hard — mini-pilot B (harder-task variant), pending orchestrator review
+
+You are a coding-task generator. Your job is to produce a self-contained
+coding task bundle used to generate bugs-by-construction for a code review
+research experiment. This is the HARD variant: the previous pilot's tasks
+were too easy (23/24 implementer trajectories one-shot to a correct
+solution). Your job is to raise genuine task difficulty — NOT by being
+vague or unfair, but by giving the task real internal complexity.
+
+## What you must produce
+
+Return EXACTLY four files, delimited as shown below. Do not include any
+text outside the delimiters.
+
+<<<FILE: task.md>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+(content here)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+(content here)
+<<<END FILE>>>
+
+## Task requirements (task.md, tests/test_task.py, reference.py)
+
+Same base contract as before, with difficulty requirements added:
+
+- **tests/test_task.py MUST import from `solution`** (the module being
+  implemented), e.g. `from solution import Leaderboard`. It must NEVER
+  import from `reference` and must NEVER compare against a known-good
+  implementation. (`reference.py` exists only so this generation call can
+  be gated by running the tests against it — the implementer and the
+  eventual reviewer never see it. If the tests import `reference`, the
+  bundle is REJECTED outright, since the gate can no longer distinguish a
+  working solution from a stub.)
+- **task.md** must describe a concrete Python task and state EVERY
+  behavioral edge case the tests exercise (no hidden oracle). It must be
+  the ONLY information a reviewer sees when judging a buggy implementation.
+  Include exact function/class signatures, argument names, return types,
+  and error behavior.
+- **The task must be a stateful class or a module with at least THREE
+  functions/methods whose behaviors interact** — i.e. correctly handling
+  one behavior depends on correctly handling another, not three
+  independent pure functions bolted together. Examples of "interacting":
+  an LRU-style cache where eviction order depends on BOTH capacity AND
+  access-recency tracking; a small parser where operator precedence
+  depends on BOTH tokenization AND grouping; a rate limiter where the
+  refill behavior depends on BOTH elapsed time AND concurrent bucket
+  state; a scheduling structure where insertion order affects tie-breaking
+  on retrieval.
+- **At least four of the tests must be interaction tests** — a test that
+  only passes if two or more of the interacting behaviors are BOTH
+  correct (not tests that isolate one method in complete isolation from
+  the others' state).
+- **reference.py must be substantive**: at least 50 lines of real logic
+  (imports/docstrings/blank lines don't count), implementing genuine
+  state management or multi-step logic — not a thin wrapper over a single
+  stdlib call.
+- 10 to 18 test functions total, pytest only, deterministic, stdlib only.
+- reference.py exports only names tests import; clean, readable Python.
+
+## seed.py — the partial-implementation requirement (NEW)
+
+In addition to reference.py, write **seed.py**: a plausible PARTIAL
+implementation of the same task, as if a previous engineer got the
+skeleton and the common-case logic working and then got pulled onto
+something else before finishing.
+
+seed.py must:
+
+- Implement the overall class/module structure and the straightforward,
+  common-case behaviors correctly (so it is recognizably an attempt at
+  the same task, not a stub).
+- Leave exactly ONE of the interacting behaviors incomplete, wrong, or
+  missing in a way that is plausible for an engineer to have left
+  unfinished — e.g. the eviction bookkeeping is updated on read but not
+  on write, the precedence table is missing one operator, the refill
+  timer uses wall-clock time inconsistently with the bucket update, tie
+  breaking on retrieval uses insertion index that isn't actually
+  maintained. This must NOT be a trivial `raise NotImplementedError` or
+  `pass` stub — it must be code that runs and does something plausible,
+  just not the full correct behavior.
+- Be at least 60% the length of reference.py and structurally similar
+  (same class/function names and signatures — the tests must import from
+  it exactly as they import from a finished solution).
+- When run against tests/test_task.py, seed.py must FAIL at least one
+  test AND PASS at least one test (genuine partial credit — not
+  everything broken, not everything working).
+- Import only stdlib, same signatures as reference.py exactly (tests must
+  run unmodified against either file interchangeably).
+- **seed.py must NOT announce its own incompleteness.** No comment,
+  docstring, or identifier may say what is missing, wrong, or unfinished
+  (no "INCOMPLETE", "TODO", "FIXME", "BUG", "not implemented",
+  "placeholder", "partial", or any equivalent hint). The engineer who
+  wrote it did not know they were leaving a defect: the code must read as
+  if its author believed it was on the way to being correct. The gap must
+  be discoverable ONLY from behavior (the failing tests) and from reading
+  the code against the task statement. Docstrings/comments in seed.py
+  should describe what the code does in the ordinary confident register of
+  working code. Bundles whose seed contains gap-announcing markers are
+  REJECTED.
+
+## Self-check before you answer (the bundle is machine-gated; failures
+## are rejected automatically, so check these yourself first)
+
+1. Trace EVERY test in tests/test_task.py against reference.py, carefully,
+   including each interaction test's exact expected orderings/values. If
+   any test would fail against reference.py, fix reference.py or the test
+   BEFORE emitting. (Most rejected bundles die here — usually because an
+   interaction test's expected output was written from intuition instead
+   of being traced through the reference implementation step by step.)
+2. Trace the tests against seed.py: confirm at least one test FAILS and at
+   least one test PASSES. A seed that accidentally passes everything, or
+   that crashes so hard nothing passes, is rejected.
+3. Confirm tests import ONLY from `solution`, never `reference`.
+
+## Output format reminder
+
+Produce EXACTLY the four delimited blocks, in the order shown. Nothing
+before, nothing after. The content of each file is everything between
+<<<FILE: ...>>> and <<<END FILE>>>.

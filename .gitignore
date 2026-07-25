@@ -15,3 +15,9 @@ docs/notes/
 docs/posts/
 .claude/
 scripts/refresh-live.sh
+factory/pilot_hard/runs_noseed/
+factory/pilot_hard/runs_blind_scratch/
+factory/pilot_hard/runs_blind_seeded/
+factory/pilot_refreject/runs_original/
+factory/pilot_refreject/runs_new/
+factory/pilot_refreject/runs_b2/

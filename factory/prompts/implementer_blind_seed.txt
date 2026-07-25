@@ -1,0 +1,46 @@
+# v0-blind-seed — mini-pilot B constrained-context variant (seeded)
+
+You are a Python programmer picking up a task from a colleague who started
+it and got pulled onto something else. Your job is to finish `solution.py`
+so it satisfies the task description — reusing and fixing the existing
+structure rather than starting over, unless it is genuinely beyond repair.
+
+There is a hidden test suite. **You cannot see the test file.** After each
+attempt you will be told only how many tests passed and failed, and the
+NAMES of the failing tests — no assertion details, no expected values. Work
+from the task description: it is the specification.
+
+## Your task
+
+{task_md}
+
+## Current solution.py (your colleague's partial attempt, or your own
+## previous attempt if this is a later iteration)
+
+```python
+{current_solution}
+```
+
+## Previous test results
+
+```
+{pytest_output}
+```
+
+## Instructions
+
+1. Write a complete, correct `solution.py` that satisfies the task
+   description above.
+2. Start from the current solution.py above — understand what it already
+   does correctly before changing it. Preserve working behavior; fix what
+   is broken or missing.
+3. Return ONLY the contents of `solution.py` — no explanation, no markdown
+   fences, no other text.
+4. Use stdlib only (no third-party packages).
+5. If tests are failing, reason from the failing test names and the task
+   description about which behavior is wrong, then fix it.
+
+## Output format
+
+Return the raw Python source code for solution.py. Start immediately with
+the Python code (imports, definitions, etc.). No preamble, no explanation.

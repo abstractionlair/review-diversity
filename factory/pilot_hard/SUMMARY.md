@@ -11,7 +11,9 @@ changes and prompt-dev history in `NOTES.md`.
 
 Two arms were run over the same six hard tasks (stateful classes with >= 3
 interacting behaviors, 120-200-line references, 16-18-test suites — task
-shapes verified by hand):
+shapes verified by hand) [Correction 2026-07-26, against the committed
+tasks: references span 72-181 lines and suites collect 14-18 tests; the
+original ranges overstated the smaller tasks]:
 
 **Arm 1 — seeded (the pilot recipe): implementer starts from the
 generator's partial/buggy `seed.py` with its failing pytest output.**
