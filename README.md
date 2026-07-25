@@ -43,7 +43,8 @@ reviewer is worth something — made precise enough to test:
 ## Design commitments
 
 The experiment's credibility rests on a few disciplines, to be locked by
-publication of the design post before main-experiment collection — pilots
+publication of the design post, which will pin the registered repo commit,
+before main-experiment collection — pilots
 have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.md)):
 
 - **Standalone and public.** No dependency on private infrastructure: a
