@@ -1,0 +1,7 @@
+{
+  "task_id": "t20-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T16:43:40Z",
+  "reason": "gate2_fail: suite failed against reference (ls - ValueError: Unexpec...\nFAILED tests/test_task.py::test_unary_minus_after_binary_operator - ValueErro...\nFAILED tests/test_task.py::test_combined_operations_left_to_right - ValueErro...\nFAILED tests/test_task.py::test_return_type_is_float - ValueError: Unexpected...\n13 failed, 8 passed in 0.11s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

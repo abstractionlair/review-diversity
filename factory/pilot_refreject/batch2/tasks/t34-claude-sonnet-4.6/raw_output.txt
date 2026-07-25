@@ -1,0 +1,247 @@
+<<<FILE: task.md>>>
+# Task: Run-Length Encoding and Decoding
+
+Implement two functions, `rle_encode` and `rle_decode`, that perform run-length encoding and decoding on strings.
+
+## Function Signatures
+
+```python
+def rle_encode(s: str) -> str:
+    ...
+
+def rle_decode(s: str) -> str:
+    ...
+```
+
+## Description
+
+### `rle_encode(s: str) -> str`
+
+Given a string `s`, return its run-length encoded representation.
+
+Run-length encoding replaces consecutive runs of the same character with the count followed by the character. **If a character appears only once in a run (a run of length 1), the count `1` is omitted** — only the character itself is written.
+
+Examples:
+- `"aabbbcccc"` → `"2a3b4c"`
+- `"abcd"` → `"abcd"` (each character appears once, no counts)
+- `"aaab"` → `"3ab"`
+- `"aabb"` → `"2a2b"`
+- `""` → `""`
+
+### `rle_decode(s: str) -> str`
+
+Given a run-length encoded string `s`, return the decoded original string.
+
+The encoded string consists of alternating optional integer counts and characters. A count is a sequence of one or more decimal digits immediately preceding a character. If no digits precede a character, the count is assumed to be `1`.
+
+Examples:
+- `"2a3b4c"` → `"aabbbcccc"`
+- `"abcd"` → `"abcd"`
+- `"3ab"` → `"aaab"`
+- `"2a2b"` → `"aabb"`
+- `""` → `""`
+- `"10a"` → `"aaaaaaaaaa"` (count can be more than one digit)
+
+## Behavioral Requirements
+
+1. **Empty string**: Both `rle_encode("")` and `rle_decode("")` must return `""`.
+2. **Single character string**: `rle_encode("a")` returns `"a"` (no count prefix); `rle_decode("a")` returns `"a"`.
+3. **Run of length 1**: In the encoded output, a run of exactly one character is written without a count prefix (just the character).
+4. **Run of length > 1**: In the encoded output, a run of N > 1 consecutive identical characters is written as the decimal integer N followed by the character.
+5. **Multi-digit counts**: `rle_decode` must correctly handle counts with more than one digit (e.g., `"10a"` → ten `'a'` characters).
+6. **All same characters**: `rle_encode("aaaa")` → `"4a"`; `rle_decode("4a")` → `"aaaa"`.
+7. **No consecutive duplicates**: `rle_encode("abcd")` → `"abcd"` (each run has length 1).
+8. **Mixed runs**: Strings with a mixture of runs of length 1 and runs of length > 1 are handled correctly.
+9. **Round-trip**: For any string composed of letters, `rle_decode(rle_encode(s)) == s`.
+10. **Invalid input**: If either function receives a non-string argument, raise a `TypeError`.
+11. **Digits in input to `rle_encode`**: If the input string to `rle_encode` contains digit characters, they are treated as ordinary characters and encoded like any other character (e.g., `"111"` → `"31"`).
+12. **Encoded string with digit characters as data**: After encoding a string containing digits, the resulting encoded string may be ambiguous for `rle_decode` — this ambiguity is acceptable. The round-trip guarantee (requirement 9) applies only to strings composed entirely of non-digit characters (letters, punctuation, spaces, etc.).
+
+## Error Behavior
+
+- `rle_encode(s)`: raises `TypeError` if `s` is not a `str`.
+- `rle_decode(s)`: raises `TypeError` if `s` is not a `str`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import rle_encode, rle_decode
+
+
+# --- rle_encode tests ---
+
+def test_encode_empty_string():
+    assert rle_encode("") == ""
+
+
+def test_encode_single_character():
+    assert rle_encode("a") == "a"
+
+
+def test_encode_run_of_one_no_count():
+    # Each character in "abcd" is a run of 1, so no numeric prefix
+    assert rle_encode("abcd") == "abcd"
+
+
+def test_encode_run_length_greater_than_one():
+    assert rle_encode("aabbbcccc") == "2a3b4c"
+
+
+def test_encode_all_same_characters():
+    assert rle_encode("aaaa") == "4a"
+
+
+def test_encode_mixed_runs():
+    # "aaab" has a run of 3 'a' and a run of 1 'b'
+    assert rle_encode("aaab") == "3ab"
+
+
+def test_encode_digit_characters_treated_as_ordinary():
+    # "111" is three '1' characters — a run of 3 ones
+    assert rle_encode("111") == "31"
+
+
+def test_encode_raises_type_error_for_non_string():
+    with pytest.raises(TypeError):
+        rle_encode(123)
+    with pytest.raises(TypeError):
+        rle_encode(None)
+    with pytest.raises(TypeError):
+        rle_encode(["a", "a"])
+
+
+# --- rle_decode tests ---
+
+def test_decode_empty_string():
+    assert rle_decode("") == ""
+
+
+def test_decode_no_counts():
+    # No numeric prefixes means each character has count 1
+    assert rle_decode("abcd") == "abcd"
+
+
+def test_decode_with_counts():
+    assert rle_decode("2a3b4c") == "aabbbcccc"
+
+
+def test_decode_single_character_no_count():
+    assert rle_decode("a") == "a"
+
+
+def test_decode_multi_digit_count():
+    # "10a" should decode to 10 'a' characters
+    assert rle_decode("10a") == "a" * 10
+
+
+def test_decode_all_same():
+    assert rle_decode("4a") == "aaaa"
+
+
+def test_decode_mixed_with_run_of_one():
+    # "3ab" → "aaab" (run of 3 'a', then run of 1 'b')
+    assert rle_decode("3ab") == "aaab"
+
+
+def test_decode_raises_type_error_for_non_string():
+    with pytest.raises(TypeError):
+        rle_decode(42)
+    with pytest.raises(TypeError):
+        rle_decode(None)
+
+
+# --- round-trip tests ---
+
+def test_round_trip_letters_only():
+    original = "aabbbccddddeeee"
+    assert rle_decode(rle_encode(original)) == original
+
+
+def test_round_trip_no_repeats():
+    original = "abcdefgh"
+    assert rle_decode(rle_encode(original)) == original
+
+
+def test_round_trip_single_char():
+    original = "z"
+    assert rle_decode(rle_encode(original)) == original
+
+
+def test_round_trip_long_run():
+    original = "a" * 25 + "b" * 3 + "c"
+    assert rle_decode(rle_encode(original)) == original
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def rle_encode(s: str) -> str:
+    """Run-length encode a string.
+
+    Runs of length 1 are written without a count prefix.
+    Runs of length > 1 are written as '<count><char>'.
+    Raises TypeError if s is not a str.
+    """
+    if not isinstance(s, str):
+        raise TypeError(f"Expected str, got {type(s).__name__!r}")
+
+    if not s:
+        return ""
+
+    result = []
+    count = 1
+
+    for i in range(1, len(s)):
+        if s[i] == s[i - 1]:
+            count += 1
+        else:
+            if count > 1:
+                result.append(str(count))
+            result.append(s[i - 1])
+            count = 1
+
+    # Flush the last run
+    if count > 1:
+        result.append(str(count))
+    result.append(s[-1])
+
+    return "".join(result)
+
+
+def rle_decode(s: str) -> str:
+    """Run-length decode a string.
+
+    Each token is an optional integer count followed by a character.
+    If no count precedes a character, the count defaults to 1.
+    Raises TypeError if s is not a str.
+    """
+    if not isinstance(s, str):
+        raise TypeError(f"Expected str, got {type(s).__name__!r}")
+
+    if not s:
+        return ""
+
+    result = []
+    i = 0
+
+    while i < len(s):
+        # Collect digits for the count
+        count_str = []
+        while i < len(s) and s[i].isdigit():
+            count_str.append(s[i])
+            i += 1
+
+        if i >= len(s):
+            # Trailing digits with no following character — treat each digit
+            # as a character with count 1 (this handles encoded digit data)
+            for d in count_str:
+                result.append(d)
+            break
+
+        # The next character is the data character
+        char = s[i]
+        i += 1
+
+        count = int("".join(count_str)) if count_str else 1
+        result.append(char * count)
+
+    return "".join(result)
+<<<END FILE>>>

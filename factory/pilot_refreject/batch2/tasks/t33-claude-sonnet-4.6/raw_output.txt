@@ -1,0 +1,212 @@
+<<<FILE: task.md>>>
+# Task: Decode a Run-Length Encoded String
+
+## Overview
+
+Implement two functions, `rle_encode` and `rle_decode`, that perform run-length encoding and decoding on strings.
+
+Run-length encoding (RLE) compresses consecutive repeated characters into a count followed by the character. For example, `"aaabbc"` becomes `"3a2b1c"`.
+
+## Function Signatures
+
+```python
+def rle_encode(s: str) -> str:
+    ...
+
+def rle_decode(s: str) -> str:
+    ...
+```
+
+## What the functions must do
+
+### `rle_encode(s: str) -> str`
+
+Encodes a plain string into its run-length encoded form.
+
+- Each group of consecutive identical characters is replaced by the count of that character followed by the character itself.
+- The count is always written, even if it is 1.
+- Returns an empty string if `s` is empty.
+
+**Examples:**
+- `rle_encode("aaabbc")` → `"3a2b1c"`
+- `rle_encode("a")` → `"1a"`
+- `rle_encode("aabb")` → `"2a2b"`
+- `rle_encode("")` → `""`
+- `rle_encode("abcd")` → `"1a1b1c1d"`
+
+### `rle_decode(s: str) -> str`
+
+Decodes a run-length encoded string back to the original plain string.
+
+- The encoded string consists of alternating integer counts and characters.
+- Each count is one or more decimal digits, immediately followed by exactly one character.
+- Returns an empty string if `s` is empty.
+- If `s` is not a valid encoded string, raises `ValueError` with a message containing the word `"invalid"` (case-insensitive).
+
+**Examples:**
+- `rle_decode("3a2b1c")` → `"aaabbc"`
+- `rle_decode("1a")` → `"a"`
+- `rle_decode("10a")` → `"aaaaaaaaaa"` (ten a's)
+- `rle_decode("")` → `""`
+- `rle_decode("2a2b")` → `"aabb"`
+
+## Behavioral requirements
+
+1. `rle_encode("")` returns `""`.
+2. `rle_decode("")` returns `""`.
+3. `rle_encode` always writes the count even when it is 1 (single-character runs).
+4. `rle_encode` and `rle_decode` are inverses: `rle_decode(rle_encode(s)) == s` for any valid string.
+5. `rle_decode` handles counts with multiple digits (e.g., `"10a"` → ten a's).
+6. `rle_decode` raises `ValueError` (message contains `"invalid"`, case-insensitive) when the encoded string is malformed — for example:
+   - A string that starts with a non-digit character (e.g., `"a3b"`).
+   - A string that ends with digits but no trailing character (e.g., `"3a2"`).
+   - A string containing only digits with no characters (e.g., `"123"`).
+7. `rle_encode` handles a string of all identical characters (e.g., `"aaaa"` → `"4a"`).
+8. `rle_encode` handles strings where every character is different (e.g., `"abcd"` → `"1a1b1c1d"`).
+9. `rle_decode` correctly reconstructs strings with multi-character runs (e.g., `"3a2b1c"` → `"aaabbc"`).
+10. `rle_decode` with a count of zero (e.g., `"0a"`) is valid and produces an empty contribution from that token (results in an empty string for `"0a"`).
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import rle_encode, rle_decode
+
+
+# --- rle_encode tests ---
+
+def test_encode_empty_string():
+    assert rle_encode("") == ""
+
+
+def test_encode_single_character():
+    assert rle_encode("a") == "1a"
+
+
+def test_encode_all_same_characters():
+    assert rle_encode("aaaa") == "4a"
+
+
+def test_encode_all_different_characters():
+    assert rle_encode("abcd") == "1a1b1c1d"
+
+
+def test_encode_mixed_runs():
+    assert rle_encode("aaabbc") == "3a2b1c"
+
+
+def test_encode_two_groups():
+    assert rle_encode("aabb") == "2a2b"
+
+
+def test_encode_single_run_count_always_written():
+    # Even runs of length 1 must have the count "1" prepended
+    result = rle_encode("abc")
+    assert result == "1a1b1c"
+
+
+# --- rle_decode tests ---
+
+def test_decode_empty_string():
+    assert rle_decode("") == ""
+
+
+def test_decode_single_token():
+    assert rle_decode("1a") == "a"
+
+
+def test_decode_multi_digit_count():
+    assert rle_decode("10a") == "aaaaaaaaaa"
+
+
+def test_decode_mixed_tokens():
+    assert rle_decode("3a2b1c") == "aaabbc"
+
+
+def test_decode_zero_count():
+    # count of zero produces no characters for that token
+    assert rle_decode("0a") == ""
+
+
+def test_encode_decode_roundtrip():
+    original = "aaabbbcccdddaaa"
+    assert rle_decode(rle_encode(original)) == original
+
+
+def test_encode_decode_roundtrip_all_unique():
+    original = "abcdefg"
+    assert rle_decode(rle_encode(original)) == original
+
+
+def test_decode_invalid_starts_with_non_digit():
+    with pytest.raises(ValueError, match="(?i)invalid"):
+        rle_decode("a3b")
+
+
+def test_decode_invalid_trailing_digits_no_char():
+    with pytest.raises(ValueError, match="(?i)invalid"):
+        rle_decode("3a2")
+
+
+def test_decode_invalid_only_digits():
+    with pytest.raises(ValueError, match="(?i)invalid"):
+        rle_decode("123")
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import re
+
+
+def rle_encode(s: str) -> str:
+    """Encode a string using run-length encoding."""
+    if not s:
+        return ""
+
+    result = []
+    current_char = s[0]
+    count = 1
+
+    for ch in s[1:]:
+        if ch == current_char:
+            count += 1
+        else:
+            result.append(f"{count}{current_char}")
+            current_char = ch
+            count = 1
+
+    # Don't forget the last group
+    result.append(f"{count}{current_char}")
+
+    return "".join(result)
+
+
+def rle_decode(s: str) -> str:
+    """Decode a run-length encoded string."""
+    if not s:
+        return ""
+
+    result = []
+    i = 0
+    n = len(s)
+
+    while i < n:
+        # Must start with a digit
+        if not s[i].isdigit():
+            raise ValueError(f"invalid encoded string: expected digit at position {i}, got {s[i]!r}")
+
+        # Collect all consecutive digits
+        j = i
+        while j < n and s[j].isdigit():
+            j += 1
+
+        # After digits there must be a non-digit character
+        if j >= n:
+            raise ValueError(f"invalid encoded string: digits at position {i} not followed by a character")
+
+        count = int(s[i:j])
+        char = s[j]
+
+        result.append(char * count)
+        i = j + 1
+
+    return "".join(result)
+<<<END FILE>>>

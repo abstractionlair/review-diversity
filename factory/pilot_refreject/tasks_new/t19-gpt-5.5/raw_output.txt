@@ -1,0 +1,204 @@
+<<<FILE: task.md>>>
+# Task: Parse a compact duration string
+
+Implement the following function in `solution.py`:
+
+```python
+def parse_duration(text: str) -> int:
+    ...
+```
+
+The function parses a human-readable duration string and returns the total duration in seconds.
+
+## Duration format
+
+A valid duration string contains one or more components. Each component has:
+
+1. A non-negative integer written with ASCII digits `0` through `9`
+2. Optional whitespace
+3. A unit character
+
+Supported units are:
+
+| Unit | Meaning | Seconds |
+|---|---:|---:|
+| `d` | days | 86400 |
+| `h` | hours | 3600 |
+| `m` | minutes | 60 |
+| `s` | seconds | 1 |
+
+Examples of valid strings:
+
+```python
+"1h"
+"2d 3h 4m 5s"
+"1h30m"
+"001 h   02 m"
+"0s"
+```
+
+## Behavioral requirements
+
+- `parse_duration(text: str) -> int` must return the total number of seconds represented by `text`.
+- `text` must be a `str`. If it is not a string, raise `TypeError`.
+- The input must contain at least one component. Empty strings and strings containing only whitespace are invalid and must raise `ValueError`.
+- Components may be adjacent or separated by any amount of whitespace.
+- Whitespace is allowed:
+  - before the first component,
+  - between components,
+  - between a component's integer and its unit,
+  - after the last component.
+- Whitespace is not allowed inside the integer digits themselves.
+- Component integers must contain at least one ASCII digit.
+- Component integers may have leading zeroes.
+- Component integers must be non-negative. A leading `+` or `-` sign is invalid.
+- Decimal numbers such as `"1.5h"` are invalid.
+- A number without a following unit is invalid.
+- A unit without a preceding number is invalid.
+- Units are case-sensitive. Only lowercase `d`, `h`, `m`, and `s` are valid.
+- Units must appear in descending duration order: `d`, then `h`, then `m`, then `s`.
+  - For example, `"1d 2h 3m 4s"` is valid.
+  - `"1m 1h"` is invalid because hours appear after minutes.
+- Each unit may appear at most once.
+  - For example, `"1h 2h"` is invalid.
+- Unknown characters or unsupported units must raise `ValueError`.
+- For all invalid duration strings, raise `ValueError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_duration
+
+
+def test_parses_single_units():
+    assert parse_duration("1d") == 86400
+    assert parse_duration("1h") == 3600
+    assert parse_duration("1m") == 60
+    assert parse_duration("1s") == 1
+
+
+def test_parses_combined_compact_duration():
+    assert parse_duration("2d3h4m5s") == 2 * 86400 + 3 * 3600 + 4 * 60 + 5
+
+
+def test_parses_whitespace_and_leading_zeroes():
+    assert parse_duration(" \t001 h   02 m\n003 s ") == 3600 + 2 * 60 + 3
+
+
+def test_zero_components_are_allowed():
+    assert parse_duration("0d 0h 0m 0s") == 0
+
+
+def test_rejects_empty_or_whitespace_only_strings():
+    with pytest.raises(ValueError):
+        parse_duration("")
+    with pytest.raises(ValueError):
+        parse_duration("   \t\n  ")
+
+
+def test_rejects_non_string_input():
+    with pytest.raises(TypeError):
+        parse_duration(123)
+
+
+def test_rejects_missing_number_or_missing_unit():
+    for text in ["h", "1", "1h m", "1h 30"]:
+        with pytest.raises(ValueError):
+            parse_duration(text)
+
+
+def test_rejects_signed_and_decimal_numbers():
+    for text in ["+1h", "-1h", "1.5h"]:
+        with pytest.raises(ValueError):
+            parse_duration(text)
+
+
+def test_rejects_units_out_of_order():
+    for text in ["1m 1h", "1s 1m", "1h 1d"]:
+        with pytest.raises(ValueError):
+            parse_duration(text)
+
+
+def test_rejects_repeated_units():
+    for text in ["1h 2h", "1d 2d", "1m2m"]:
+        with pytest.raises(ValueError):
+            parse_duration(text)
+
+
+def test_rejects_unknown_or_uppercase_units():
+    for text in ["1w", "1H", "1h!"]:
+        with pytest.raises(ValueError):
+            parse_duration(text)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["parse_duration"]
+
+
+def parse_duration(text: str) -> int:
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+
+    unit_seconds = {
+        "d": 86400,
+        "h": 3600,
+        "m": 60,
+        "s": 1,
+    }
+    unit_order = {
+        "d": 0,
+        "h": 1,
+        "m": 2,
+        "s": 3,
+    }
+
+    def is_ascii_digit(char: str) -> bool:
+        return "0" <= char <= "9"
+
+    index = 0
+    length = len(text)
+    total = 0
+    saw_component = False
+    last_unit_order = -1
+
+    while True:
+        while index < length and text[index].isspace():
+            index += 1
+
+        if index >= length:
+            break
+
+        number_start = index
+        while index < length and is_ascii_digit(text[index]):
+            index += 1
+
+        if index == number_start:
+            raise ValueError("expected a non-negative integer component")
+
+        number = int(text[number_start:index])
+
+        while index < length and text[index].isspace():
+            index += 1
+
+        if index >= length:
+            raise ValueError("duration component is missing a unit")
+
+        unit = text[index]
+        if unit not in unit_seconds:
+            raise ValueError("unsupported or invalid unit")
+
+        current_order = unit_order[unit]
+        if current_order <= last_unit_order:
+            raise ValueError("units must be unique and in descending duration order")
+
+        total += number * unit_seconds[unit]
+        last_unit_order = current_order
+        saw_component = True
+        index += 1
+
+    if not saw_component:
+        raise ValueError("duration string must contain at least one component")
+
+    return total
+<<<END FILE>>>

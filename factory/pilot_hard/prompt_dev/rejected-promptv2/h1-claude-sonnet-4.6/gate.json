@@ -1,0 +1,7 @@
+{
+  "task_id": "h1-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T16:10:09Z",
+  "reason": "gate2_fail: suite failed against reference (===========================\nFAILED tests/test_task.py::test_priority_ordering_in_drain - AssertionError: ...\nFAILED tests/test_task.py::test_tiebreak_by_arrival_order - AssertionError: a...\nFAILED tests/test_task.py::test_mixed_priority_and_tiebreak - AssertionError:...\n3 failed, 12 passed in 0.06s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

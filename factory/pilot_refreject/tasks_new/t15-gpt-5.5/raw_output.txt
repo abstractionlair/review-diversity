@@ -1,0 +1,119 @@
+<<<FILE: task.md>>>
+# Task: Normalize a Unix-style path
+
+Implement the following function:
+
+```python
+def normalize_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Behavioral requirements
+
+- `path` must be a string. If it is not a string, raise `TypeError`.
+- Paths use `/` as the only separator.
+- A path is **absolute** if it starts with `/`; otherwise it is **relative**.
+- Empty path input `""` represents the current directory and must return `"."`.
+- Ignore empty path components caused by repeated slashes or trailing slashes.
+  - Example: `"a//b/"` normalizes to `"a/b"`.
+- Ignore `"."` components.
+  - Example: `"./a/./b"` normalizes to `"a/b"`.
+- Handle `".."` components as parent-directory references:
+  - In an absolute path, `".."` at or above the root is ignored.
+    - Example: `"/../../a"` normalizes to `"/a"`.
+  - In a relative path, `".."` removes the previous normal component when possible.
+    - Example: `"a/b/.."` normalizes to `"a"`.
+  - In a relative path, unresolved leading `".."` components must be preserved.
+    - Example: `"../a"` normalizes to `"../a"`.
+    - Example: `"a/../../b"` normalizes to `"../b"`.
+- If an absolute path has no remaining components after normalization, return `"/"`.
+- If a relative path has no remaining components after normalization, return `"."`.
+- Component names are case-sensitive and must otherwise be preserved exactly. Do not perform tilde expansion, environment-variable expansion, lowercasing, or any other transformation.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_path
+
+
+def test_empty_path_returns_current_directory():
+    assert normalize_path("") == "."
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        normalize_path(None)
+
+
+def test_absolute_root_remains_root():
+    assert normalize_path("/") == "/"
+
+
+def test_repeated_and_trailing_slashes_are_ignored():
+    assert normalize_path("a//b///c/") == "a/b/c"
+
+
+def test_dot_components_are_ignored():
+    assert normalize_path("./a/./b/.") == "a/b"
+
+
+def test_absolute_parent_references_do_not_go_above_root():
+    assert normalize_path("/../../a/../b") == "/b"
+
+
+def test_relative_parent_removes_previous_component():
+    assert normalize_path("a/b/../c") == "a/c"
+
+
+def test_relative_leading_parent_references_are_preserved():
+    assert normalize_path("../../a/b") == "../../a/b"
+
+
+def test_relative_parent_after_cancellation_is_preserved():
+    assert normalize_path("a/../../b") == "../b"
+
+
+def test_relative_path_collapsing_to_empty_returns_current_directory():
+    assert normalize_path("a/..") == "."
+
+
+def test_component_names_are_case_sensitive_and_preserved():
+    assert normalize_path("A/b/../C") == "A/C"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["normalize_path"]
+
+
+def normalize_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    if path == "":
+        return "."
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif is_absolute:
+                continue
+            else:
+                parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        return "/" + "/".join(parts) if parts else "/"
+
+    return "/".join(parts) if parts else "."
+<<<END FILE>>>

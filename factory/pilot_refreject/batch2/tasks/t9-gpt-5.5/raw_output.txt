@@ -1,0 +1,181 @@
+<<<FILE: task.md>>>
+# Task: Add business days to a date
+
+Implement the following function in `solution.py`:
+
+```python
+import datetime
+
+def add_business_days(
+    start_date: datetime.date,
+    offset: int,
+    holidays: set[datetime.date] | None = None,
+) -> datetime.date:
+    ...
+```
+
+The function returns the calendar date reached by moving forward or backward by a number of business days.
+
+## Behavioral requirements
+
+- A business day is any Monday through Friday date that is not present in `holidays`.
+- Saturday and Sunday are never business days.
+- `holidays=None` means there are no holidays.
+- An empty holiday set also means there are no holidays.
+- Holidays that fall on Saturday or Sunday have no additional effect, because those days are already non-business days.
+- `offset` may be positive, negative, or zero.
+- The `start_date` itself is never counted as a business day for the purpose of applying `offset`.
+  - For example, moving `+1` from a Friday returns the following Monday unless that Monday is a holiday.
+  - Moving `-1` from a Monday returns the previous Friday unless that Friday is a holiday.
+- If `offset == 0`, return `start_date` unchanged, even if `start_date` is a weekend or holiday.
+- If `start_date` is itself a weekend or holiday and `offset` is nonzero, begin counting from the next calendar day in the direction of travel.
+  - For example, moving `+1` from a Saturday returns the next business day after that Saturday.
+  - Moving `-1` from a Sunday returns the previous business day before that Sunday.
+- When moving forward, skip all weekends and holidays until the requested number of business days has been counted.
+- When moving backward, skip all weekends and holidays until the requested number of business days has been counted.
+
+## Error behavior
+
+Raise `TypeError` in each of these cases:
+
+- `start_date` is not a `datetime.date`.
+- `start_date` is a `datetime.datetime`; datetimes must be rejected even though `datetime.datetime` is a subclass of `datetime.date`.
+- `offset` is not an `int`.
+- `offset` is a `bool`; booleans must be rejected even though `bool` is a subclass of `int`.
+- `holidays` is neither `None` nor a `set`.
+- Any member of `holidays` is not a `datetime.date`.
+- Any member of `holidays` is a `datetime.datetime`; datetimes in the holiday set must be rejected.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import datetime as dt
+
+import pytest
+
+from solution import add_business_days
+
+
+def test_zero_offset_returns_start_even_if_weekend_and_holiday():
+    start = dt.date(2024, 6, 1)  # Saturday
+    assert add_business_days(start, 0, {start}) == start
+
+
+def test_empty_holiday_set_behaves_like_no_holidays():
+    assert add_business_days(dt.date(2024, 4, 10), 2, set()) == dt.date(2024, 4, 12)
+
+
+def test_positive_offset_skips_weekend():
+    assert add_business_days(dt.date(2024, 5, 3), 1) == dt.date(2024, 5, 6)
+
+
+def test_negative_offset_skips_weekend():
+    assert add_business_days(dt.date(2024, 5, 6), -1) == dt.date(2024, 5, 3)
+
+
+def test_positive_offset_from_weekend_counts_after_start():
+    assert add_business_days(dt.date(2024, 5, 4), 1) == dt.date(2024, 5, 6)
+
+
+def test_negative_offset_from_weekend_counts_before_start():
+    assert add_business_days(dt.date(2024, 5, 5), -1) == dt.date(2024, 5, 3)
+
+
+def test_positive_offset_skips_weekday_holiday():
+    holidays = {dt.date(2024, 7, 4)}
+    assert add_business_days(dt.date(2024, 7, 3), 1, holidays) == dt.date(2024, 7, 5)
+
+
+def test_negative_offset_skips_weekday_holiday():
+    holidays = {dt.date(2024, 1, 1)}
+    assert add_business_days(dt.date(2024, 1, 2), -1, holidays) == dt.date(2023, 12, 29)
+
+
+def test_holiday_on_weekend_has_no_extra_effect():
+    holidays = {dt.date(2024, 7, 6), dt.date(2024, 7, 7)}
+    assert add_business_days(dt.date(2024, 7, 5), 1, holidays) == dt.date(2024, 7, 8)
+
+
+def test_multiple_holidays_and_weekend_are_all_skipped():
+    holidays = {dt.date(2024, 12, 25), dt.date(2024, 12, 26)}
+    assert add_business_days(dt.date(2024, 12, 23), 4, holidays) == dt.date(2024, 12, 31)
+
+
+def test_start_date_must_be_date():
+    with pytest.raises(TypeError):
+        add_business_days("2024-01-01", 1)
+
+
+def test_datetime_start_date_is_rejected():
+    with pytest.raises(TypeError):
+        add_business_days(dt.datetime(2024, 1, 1, 12, 0), 1)
+
+
+@pytest.mark.parametrize("bad_offset", [1.5, "1", True])
+def test_offset_must_be_int_not_bool(bad_offset):
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 1, 1), bad_offset)
+
+
+def test_holidays_must_be_set_or_none():
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 1, 1), 1, [dt.date(2024, 1, 2)])
+
+
+@pytest.mark.parametrize("bad_holiday", ["2024-01-01", dt.datetime(2024, 1, 1, 0, 0)])
+def test_holiday_members_must_be_dates_not_datetimes(bad_holiday):
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 1, 1), 1, {bad_holiday})
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import datetime as _datetime
+
+__all__ = ["add_business_days"]
+
+
+def _is_valid_date(value):
+    return isinstance(value, _datetime.date) and not isinstance(value, _datetime.datetime)
+
+
+def _validate_inputs(start_date, offset, holidays):
+    if not _is_valid_date(start_date):
+        raise TypeError("start_date must be a datetime.date, not a datetime.datetime")
+
+    if isinstance(offset, bool) or not isinstance(offset, int):
+        raise TypeError("offset must be an int, not a bool")
+
+    if holidays is None:
+        return set()
+
+    if not isinstance(holidays, set):
+        raise TypeError("holidays must be None or a set of datetime.date values")
+
+    for holiday in holidays:
+        if not _is_valid_date(holiday):
+            raise TypeError("each holiday must be a datetime.date, not a datetime.datetime")
+
+    return holidays
+
+
+def _is_business_day(day, holidays):
+    return day.weekday() < 5 and day not in holidays
+
+
+def add_business_days(start_date, offset, holidays=None):
+    holidays = _validate_inputs(start_date, offset, holidays)
+
+    if offset == 0:
+        return start_date
+
+    step = 1 if offset > 0 else -1
+    remaining = abs(offset)
+    current = start_date
+    one_day = _datetime.timedelta(days=step)
+
+    while remaining:
+        current += one_day
+        if _is_business_day(current, holidays):
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

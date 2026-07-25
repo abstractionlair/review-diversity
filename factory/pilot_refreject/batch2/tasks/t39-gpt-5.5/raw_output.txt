@@ -1,0 +1,219 @@
+<<<FILE: task.md>>>
+# Task: Schedule tasks into dependency batches
+
+Implement a function that groups tasks into execution batches based on prerequisites.
+
+## Function signature
+
+```python
+def schedule_batches(tasks: dict[str, list[str]]) -> list[list[str]]:
+    ...
+```
+
+## Description
+
+Given a mapping from task names to the list of tasks that must be completed before each task can run, return a list of batches. Each batch is a list of task names that can be run in parallel after all tasks in earlier batches have completed.
+
+A task is ready for a batch when all of its prerequisites are already completed.
+
+## Behavioral requirements
+
+1. `tasks` must be a `dict`.
+   - If `tasks` is not a `dict`, raise `TypeError`.
+
+2. Every key in `tasks` must be a `str`.
+   - If any task name key is not a string, raise `TypeError`.
+
+3. Every value in `tasks` must be a `list`.
+   - If any prerequisite collection is not a list, raise `TypeError`.
+   - A string value such as `"build"` is invalid even though strings are iterable.
+
+4. Every prerequisite name inside each prerequisite list must be a `str`.
+   - If any prerequisite name is not a string, raise `TypeError`.
+
+5. A task may appear only as a prerequisite and not as a key in `tasks`.
+   - Such a task must still be included in the output.
+   - It is treated as having no prerequisites of its own.
+
+6. Duplicate prerequisites for the same task are allowed.
+   - Duplicates must be ignored.
+
+7. If `tasks` is empty, return an empty list.
+
+8. Each output batch must be sorted in lexicographic order.
+
+9. The algorithm must be deterministic:
+   - For the same input, it must always return the same batches in the same order.
+
+10. If multiple tasks become ready at the same time, they must appear in the same batch.
+
+11. If the dependency graph contains a cycle, raise `ValueError`.
+    - A task depending on itself is considered a cycle.
+
+12. The input dictionary and its prerequisite lists must not be mutated.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import schedule_batches
+
+
+def test_empty_tasks_returns_empty_list():
+    assert schedule_batches({}) == []
+
+
+def test_independent_tasks_are_single_sorted_batch():
+    assert schedule_batches({"beta": [], "alpha": [], "gamma": []}) == [
+        ["alpha", "beta", "gamma"]
+    ]
+
+
+def test_linear_dependency_chain_creates_one_task_per_batch():
+    assert schedule_batches(
+        {
+            "deploy": ["package"],
+            "package": ["build"],
+            "build": ["test"],
+            "test": [],
+        }
+    ) == [["test"], ["build"], ["package"], ["deploy"]]
+
+
+def test_parallel_ready_tasks_share_a_batch():
+    assert schedule_batches(
+        {
+            "deploy": ["build"],
+            "build": ["lint", "test"],
+            "lint": [],
+            "test": [],
+        }
+    ) == [["lint", "test"], ["build"], ["deploy"]]
+
+
+def test_prerequisite_only_tasks_are_included_as_root_tasks():
+    assert schedule_batches(
+        {
+            "compile": ["generate"],
+            "package": ["compile"],
+        }
+    ) == [["generate"], ["compile"], ["package"]]
+
+
+def test_duplicate_prerequisites_are_ignored():
+    assert schedule_batches(
+        {
+            "b": ["a", "a", "a"],
+            "a": [],
+        }
+    ) == [["a"], ["b"]]
+
+
+def test_input_is_not_mutated():
+    tasks = {
+        "c": ["b"],
+        "b": ["a"],
+        "a": [],
+    }
+    original = {name: prereqs[:] for name, prereqs in tasks.items()}
+
+    schedule_batches(tasks)
+
+    assert tasks == original
+
+
+def test_cycle_raises_value_error():
+    with pytest.raises(ValueError):
+        schedule_batches(
+            {
+                "a": ["c"],
+                "b": ["a"],
+                "c": ["b"],
+            }
+        )
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        schedule_batches({"a": ["a"]})
+
+
+def test_non_dict_input_raises_type_error():
+    with pytest.raises(TypeError):
+        schedule_batches([("a", [])])
+
+
+def test_non_string_task_name_raises_type_error():
+    with pytest.raises(TypeError):
+        schedule_batches({"a": [], 3: []})
+
+
+def test_non_list_prerequisites_raise_type_error():
+    with pytest.raises(TypeError):
+        schedule_batches({"a": "b"})
+
+
+def test_non_string_prerequisite_raises_type_error():
+    with pytest.raises(TypeError):
+        schedule_batches({"a": [1]})
+
+
+def test_batch_order_is_deterministic_and_lexicographic():
+    tasks = {
+        "z": ["m"],
+        "a": ["m"],
+        "m": [],
+        "b": ["m"],
+    }
+
+    assert schedule_batches(tasks) == [["m"], ["a", "b", "z"]]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def schedule_batches(tasks: dict[str, list[str]]) -> list[list[str]]:
+    if not isinstance(tasks, dict):
+        raise TypeError("tasks must be a dict")
+
+    prerequisites: dict[str, set[str]] = {}
+
+    for task, prereq_list in tasks.items():
+        if not isinstance(task, str):
+            raise TypeError("task names must be strings")
+        if not isinstance(prereq_list, list):
+            raise TypeError("prerequisites must be lists")
+
+        prereq_set: set[str] = set()
+        for prereq in prereq_list:
+            if not isinstance(prereq, str):
+                raise TypeError("prerequisite names must be strings")
+            prereq_set.add(prereq)
+
+        prerequisites[task] = prereq_set
+
+    for prereq_set in list(prerequisites.values()):
+        for prereq in prereq_set:
+            prerequisites.setdefault(prereq, set())
+
+    completed: set[str] = set()
+    remaining: set[str] = set(prerequisites)
+    batches: list[list[str]] = []
+
+    while remaining:
+        ready = sorted(
+            task
+            for task in remaining
+            if prerequisites[task].issubset(completed)
+        )
+
+        if not ready:
+            raise ValueError("dependency graph contains a cycle")
+
+        batches.append(ready)
+        completed.update(ready)
+        remaining.difference_update(ready)
+
+    return batches
+
+
+__all__ = ["schedule_batches"]
+<<<END FILE>>>

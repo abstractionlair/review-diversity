@@ -1,0 +1,285 @@
+<<<FILE: task.md>>>
+# Task: Tokenize and Evaluate a Simple Arithmetic Expression
+
+## Overview
+
+Implement a function `evaluate(expression: str) -> float` that parses and evaluates a string containing a simple arithmetic expression and returns the result as a `float`.
+
+## Function Signature
+
+```python
+def evaluate(expression: str) -> float:
+    ...
+```
+
+## Supported Syntax
+
+- **Operands**: Integer or decimal literals (e.g., `3`, `42`, `3.14`, `0.5`).
+- **Binary operators**: `+`, `-`, `*`, `/` with standard precedence (`*` and `/` before `+` and `-`).
+- **Unary minus**: A leading `-` before a number or parenthesized sub-expression (e.g., `-3`, `-(2+1)`).
+- **Parentheses**: Used to override precedence (may be nested).
+- **Whitespace**: Spaces and tabs between tokens are allowed and must be ignored.
+
+## Behavioral Requirements
+
+1. **Basic arithmetic**: `"3 + 4"` → `7.0`, `"10 - 3"` → `7.0`, `"3 * 4"` → `12.0`, `"8 / 2"` → `4.0`.
+2. **Operator precedence**: `*` and `/` bind tighter than `+` and `-`. `"2 + 3 * 4"` → `14.0`, `"10 - 2 * 3"` → `4.0`.
+3. **Left-to-right associativity**: Operators of the same precedence evaluate left to right. `"10 - 3 - 2"` → `5.0`, `"8 / 2 / 2"` → `2.0`.
+4. **Parentheses override precedence**: `"(2 + 3) * 4"` → `20.0`, `"2 * (3 + 4)"` → `14.0`.
+5. **Nested parentheses**: `"((2 + 3) * (1 + 1))"` → `10.0`.
+6. **Unary minus on a literal**: `"-3 + 5"` → `2.0`, `"-3 * -2"` → `6.0`.
+7. **Unary minus on a parenthesized expression**: `"-(3 + 2)"` → `-5.0`, `"-(3 + 2) * 2"` → `-10.0`.
+8. **Decimal literals**: `"1.5 * 2"` → `3.0`, `"0.1 + 0.2"` is approximately `0.3` (standard float arithmetic applies — no special rounding is required).
+9. **Single operand**: `"42"` → `42.0`, `"-7"` → `-7.0`.
+10. **Division produces a float**: `"7 / 2"` → `3.5`.
+11. **Empty or whitespace-only string**: Raise `ValueError`.
+12. **Mismatched parentheses**: Raise `ValueError` (e.g., `"(2 + 3"`, `"2 + 3)"`).
+13. **Invalid characters**: Raise `ValueError` for expressions containing characters that are not digits, `.`, `+`, `-`, `*`, `/`, `(`, `)`, space, or tab.
+14. **Division by zero**: Raise `ZeroDivisionError`.
+15. **Consecutive operators without operand between them** (e.g., `"2 + * 3"`): Raise `ValueError`.
+
+## Return Type
+
+Always returns a `float` when successful.
+
+## Errors
+
+- `ValueError`: malformed expression (empty, invalid characters, mismatched parentheses, missing operands).
+- `ZeroDivisionError`: division by zero.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import evaluate
+
+
+# ── Basic arithmetic ──────────────────────────────────────────────────────────
+
+def test_addition():
+    assert evaluate("3 + 4") == 7.0
+
+def test_subtraction():
+    assert evaluate("10 - 3") == 7.0
+
+def test_multiplication():
+    assert evaluate("3 * 4") == 12.0
+
+def test_division_exact():
+    assert evaluate("8 / 2") == 4.0
+
+def test_division_float_result():
+    assert evaluate("7 / 2") == 3.5
+
+# ── Operator precedence ───────────────────────────────────────────────────────
+
+def test_precedence_mul_over_add():
+    assert evaluate("2 + 3 * 4") == 14.0
+
+def test_precedence_mul_over_sub():
+    assert evaluate("10 - 2 * 3") == 4.0
+
+# ── Left-to-right associativity ───────────────────────────────────────────────
+
+def test_left_assoc_subtraction():
+    assert evaluate("10 - 3 - 2") == 5.0
+
+def test_left_assoc_division():
+    assert evaluate("8 / 2 / 2") == 2.0
+
+# ── Parentheses ───────────────────────────────────────────────────────────────
+
+def test_parens_override_precedence():
+    assert evaluate("(2 + 3) * 4") == 20.0
+
+def test_parens_right_side():
+    assert evaluate("2 * (3 + 4)") == 14.0
+
+def test_nested_parens():
+    assert evaluate("((2 + 3) * (1 + 1))") == 10.0
+
+# ── Unary minus ───────────────────────────────────────────────────────────────
+
+def test_unary_minus_literal():
+    assert evaluate("-3 + 5") == 2.0
+
+def test_unary_minus_both_operands():
+    assert evaluate("-3 * -2") == 6.0
+
+def test_unary_minus_paren():
+    assert evaluate("-(3 + 2)") == -5.0
+
+def test_unary_minus_paren_with_op():
+    assert evaluate("-(3 + 2) * 2") == -10.0
+
+# ── Single operand ────────────────────────────────────────────────────────────
+
+def test_single_positive_operand():
+    assert evaluate("42") == 42.0
+
+def test_single_negative_operand():
+    assert evaluate("-7") == -7.0
+
+# ── Decimal literals ──────────────────────────────────────────────────────────
+
+def test_decimal_literal():
+    assert evaluate("1.5 * 2") == 3.0
+
+def test_decimal_addition():
+    result = evaluate("0.1 + 0.2")
+    assert abs(result - 0.3) < 1e-9
+
+# ── Whitespace handling ───────────────────────────────────────────────────────
+
+def test_extra_whitespace():
+    assert evaluate("  3  +  4  ") == 7.0
+
+def test_tabs_as_whitespace():
+    assert evaluate("3\t*\t4") == 12.0
+
+# ── Edge cases / errors ───────────────────────────────────────────────────────
+
+def test_empty_string_raises():
+    with pytest.raises(ValueError):
+        evaluate("")
+
+def test_whitespace_only_raises():
+    with pytest.raises(ValueError):
+        evaluate("   ")
+
+def test_mismatched_open_paren_raises():
+    with pytest.raises(ValueError):
+        evaluate("(2 + 3")
+
+def test_mismatched_close_paren_raises():
+    with pytest.raises(ValueError):
+        evaluate("2 + 3)")
+
+def test_invalid_character_raises():
+    with pytest.raises(ValueError):
+        evaluate("2 + 3 @ 4")
+
+def test_division_by_zero_raises():
+    with pytest.raises(ZeroDivisionError):
+        evaluate("5 / 0")
+
+def test_consecutive_operators_raises():
+    with pytest.raises(ValueError):
+        evaluate("2 + * 3")
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+"""
+Reference implementation for evaluate(expression: str) -> float.
+
+Uses a recursive-descent parser:
+  expr   = term   (('+' | '-') term)*
+  term   = factor (('*' | '/') factor)*
+  factor = NUMBER | '(' expr ')' | '-' factor
+"""
+
+import re
+
+
+def evaluate(expression: str) -> float:
+    """Parse and evaluate a simple arithmetic expression string."""
+    if not isinstance(expression, str):
+        raise TypeError("expression must be a str")
+
+    tokens = _tokenize(expression)
+    if not tokens:
+        raise ValueError("Empty expression")
+
+    pos, result = _parse_expr(tokens, 0)
+
+    if pos != len(tokens):
+        raise ValueError(f"Unexpected token at position {pos}: {tokens[pos]}")
+
+    return float(result)
+
+
+# ── Tokeniser ─────────────────────────────────────────────────────────────────
+
+_TOKEN_RE = re.compile(r'\d+\.?\d*|[+\-*/()]')
+_VALID_CHARS = re.compile(r'^[\d\s.+\-*/()]*$')
+
+
+def _tokenize(expression: str) -> list:
+    if not _VALID_CHARS.match(expression):
+        raise ValueError(f"Invalid characters in expression: {expression!r}")
+
+    tokens = _TOKEN_RE.findall(expression)
+    return tokens
+
+
+# ── Recursive-descent parser ──────────────────────────────────────────────────
+
+def _parse_expr(tokens: list, pos: int):
+    """expr = term (('+' | '-') term)*"""
+    pos, left = _parse_term(tokens, pos)
+
+    while pos < len(tokens) and tokens[pos] in ('+', '-'):
+        op = tokens[pos]
+        pos += 1
+        pos, right = _parse_term(tokens, pos)
+        if op == '+':
+            left += right
+        else:
+            left -= right
+
+    return pos, left
+
+
+def _parse_term(tokens: list, pos: int):
+    """term = factor (('*' | '/') factor)*"""
+    pos, left = _parse_factor(tokens, pos)
+
+    while pos < len(tokens) and tokens[pos] in ('*', '/'):
+        op = tokens[pos]
+        pos += 1
+        pos, right = _parse_factor(tokens, pos)
+        if op == '*':
+            left *= right
+        else:
+            if right == 0:
+                raise ZeroDivisionError("division by zero")
+            left /= right
+
+    return pos, left
+
+
+def _parse_factor(tokens: list, pos: int):
+    """factor = NUMBER | '(' expr ')' | '-' factor"""
+    if pos >= len(tokens):
+        raise ValueError("Unexpected end of expression")
+
+    token = tokens[pos]
+
+    # Unary minus
+    if token == '-':
+        pos += 1
+        pos, val = _parse_factor(tokens, pos)
+        return pos, -val
+
+    # Parenthesised sub-expression
+    if token == '(':
+        pos += 1  # consume '('
+        pos, val = _parse_expr(tokens, pos)
+        if pos >= len(tokens) or tokens[pos] != ')':
+            raise ValueError("Mismatched parentheses: expected ')'")
+        pos += 1  # consume ')'
+        return pos, val
+
+    # Closing paren without matching open
+    if token == ')':
+        raise ValueError("Mismatched parentheses: unexpected ')'")
+
+    # Operators where a number was expected
+    if token in ('+', '*', '/'):
+        raise ValueError(f"Unexpected operator '{token}' where operand expected")
+
+    # Number literal
+    try:
+        return pos + 1, float(token)
+    except ValueError:
+        raise ValueError(f"Unrecognised token: {token!r}")
+<<<END FILE>>>

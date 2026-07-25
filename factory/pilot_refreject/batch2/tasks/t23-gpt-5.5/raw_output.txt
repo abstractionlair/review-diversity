@@ -1,0 +1,130 @@
+<<<FILE: task.md>>>
+# Task: Canonicalize a POSIX-style path
+
+Implement a function named `canonicalize_path` that normalizes a POSIX-style filesystem path using only string rules. The function must not consult the real filesystem.
+
+## Function signature
+
+```python
+def canonicalize_path(path: str, cwd: str = "/") -> str:
+```
+
+Return type: `str`
+
+## Behavioral requirements
+
+1. `path` and `cwd` must both be strings.
+   - If either argument is not a string, raise `TypeError`.
+
+2. `cwd` must be an absolute POSIX-style path.
+   - An absolute path starts with `"/"`.
+   - If `cwd` is a string but is not absolute, raise `ValueError`.
+
+3. If `path` is absolute, normalize `path` starting from the filesystem root and ignore `cwd`.
+
+4. If `path` is relative, normalize it as if it were appended to the normalized `cwd`.
+
+5. The empty string `""` is a valid relative `path` and behaves like `"."`, meaning it returns the normalized `cwd`.
+
+6. Path normalization rules:
+   - Split path components on `"/"`.
+   - Ignore empty components caused by repeated slashes.
+   - Ignore `"."` components.
+   - A `".."` component removes the previous normal component, if one exists.
+   - A `".."` component at the root has no effect; normalization must never go above root.
+
+7. The returned path must:
+   - Always be absolute.
+   - Always start with `"/"`.
+   - Not contain `"."`, `".."`, or empty components.
+   - Not end with a trailing slash unless the result is exactly `"/"`.
+
+## Examples
+
+```python
+canonicalize_path("/a//b/./c/") == "/a/b/c"
+canonicalize_path("../x", "/a/b") == "/a/x"
+canonicalize_path("../../x", "/a") == "/x"
+canonicalize_path("", "/a/b/../c//") == "/a/c"
+canonicalize_path("/tmp", "/ignored/cwd") == "/tmp"
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import canonicalize_path
+
+
+def test_absolute_path_removes_redundant_components():
+    assert canonicalize_path("/a//b/./c/") == "/a/b/c"
+
+
+def test_relative_path_is_resolved_against_cwd():
+    assert canonicalize_path("../x", "/a/b") == "/a/x"
+
+
+def test_parent_components_cannot_escape_root():
+    assert canonicalize_path("../../x", "/a") == "/x"
+
+
+def test_empty_path_returns_normalized_cwd():
+    assert canonicalize_path("", "/a/b/../c//") == "/a/c"
+
+
+def test_absolute_path_ignores_cwd():
+    assert canonicalize_path("/tmp", "/ignored/cwd") == "/tmp"
+
+
+def test_root_result_has_no_extra_trailing_slash():
+    assert canonicalize_path("/a/../") == "/"
+
+
+def test_relative_dot_path_returns_normalized_cwd():
+    assert canonicalize_path("././", "/a//b") == "/a/b"
+
+
+def test_non_string_arguments_raise_type_error():
+    with pytest.raises(TypeError):
+        canonicalize_path(123, "/a")
+    with pytest.raises(TypeError):
+        canonicalize_path("a", None)
+
+
+def test_relative_cwd_raises_value_error():
+    with pytest.raises(ValueError):
+        canonicalize_path("a", "relative/cwd")
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def canonicalize_path(path: str, cwd: str = "/") -> str:
+    if not isinstance(path, str) or not isinstance(cwd, str):
+        raise TypeError("path and cwd must both be strings")
+
+    if not cwd.startswith("/"):
+        raise ValueError("cwd must be an absolute path")
+
+    def apply_components(components, stack):
+        for component in components:
+            if component == "" or component == ".":
+                continue
+            if component == "..":
+                if stack:
+                    stack.pop()
+            else:
+                stack.append(component)
+        return stack
+
+    cwd_stack = apply_components(cwd.split("/"), [])
+
+    if path.startswith("/"):
+        stack = []
+    else:
+        stack = list(cwd_stack)
+
+    apply_components(path.split("/"), stack)
+
+    if not stack:
+        return "/"
+    return "/" + "/".join(stack)
+<<<END FILE>>>

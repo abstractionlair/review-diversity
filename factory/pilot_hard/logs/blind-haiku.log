@@ -1,0 +1,50 @@
+=== implement (blind/scratch): h1-claude-sonnet-4.6 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-claude-sonnet-4.6__claude-haiku-4.5__20260714T172842: success
+=== implement (blind/scratch): h2-claude-sonnet-4.6 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-claude-sonnet-4.6__claude-haiku-4.5__20260714T172847: success
+=== implement (blind/scratch): h1-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-gpt-5.5__claude-haiku-4.5__20260714T172852: success
+=== implement (blind/scratch): h2-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-gpt-5.5__claude-haiku-4.5__20260714T172859: success
+=== implement (blind/scratch): h3-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h3-gpt-5.5__claude-haiku-4.5__20260714T172909: success
+=== implement (blind/scratch): h4-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h4-gpt-5.5__claude-haiku-4.5__20260714T172915: success
+=== blind/scratch trajectories done for anthropic/claude-haiku-4.5
+=== implement (blind/seeded): h1-claude-sonnet-4.6 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-claude-sonnet-4.6__claude-haiku-4.5__20260714T172927: success
+=== implement (blind/seeded): h2-claude-sonnet-4.6 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-claude-sonnet-4.6__claude-haiku-4.5__20260714T172933: success
+=== implement (blind/seeded): h1-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-gpt-5.5__claude-haiku-4.5__20260714T172941: success
+=== implement (blind/seeded): h2-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-gpt-5.5__claude-haiku-4.5__20260714T172947: success
+=== implement (blind/seeded): h3-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h3-gpt-5.5__claude-haiku-4.5__20260714T172954: success
+=== implement (blind/seeded): h4-gpt-5.5 x anthropic/claude-haiku-4.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h4-gpt-5.5__claude-haiku-4.5__20260714T173001: success
+=== blind/seeded trajectories done for anthropic/claude-haiku-4.5

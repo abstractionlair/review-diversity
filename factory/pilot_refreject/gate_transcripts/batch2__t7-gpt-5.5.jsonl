@@ -1,0 +1,1 @@
+{"model": "anthropic/claude-haiku-4.5", "temperature": 0.0, "call_site": "refreject/gate/batch2::t7-gpt-5.5", "prompt_tokens": 1524, "completion_tokens": 127, "total_tokens": 1651, "timestamp": "2026-07-14T17:57:45Z", "attempt": 0}

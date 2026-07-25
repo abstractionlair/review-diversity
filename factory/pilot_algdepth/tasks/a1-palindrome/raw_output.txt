@@ -1,0 +1,242 @@
+<<<FILE: task.md>>>
+# Task: Longest Palindromic Substring
+
+Implement one function in `solution.py`:
+
+```python
+def longest_palindromic_substring(s: str) -> str:
+    ...
+```
+
+## Behavior
+
+Return the longest contiguous substring of `s` that is a palindrome.
+
+A palindrome reads the same forwards and backwards. The comparison is exact Python string character comparison:
+
+- case-sensitive (`"A"` and `"a"` are different)
+- no Unicode normalization
+- punctuation, spaces, emoji, and all other characters are treated as ordinary characters
+
+## Tie-breaking
+
+If more than one palindromic substring has the maximum length, return the one with the smallest starting index, i.e. the leftmost maximum-length palindrome.
+
+Examples:
+
+```python
+longest_palindromic_substring("babad") == "bab"  # "aba" ties but starts later
+longest_palindromic_substring("abcdefg") == "a"  # all length-1 palindromes tie
+```
+
+## Edge cases
+
+Your implementation must handle:
+
+- empty string: `"" -> ""`
+- a single character: returns that character
+- strings where every character is identical, such as `"aaaaaaaa"`, where the whole string is the answer
+- strings with no palindrome longer than length 1, returning the leftmost character
+- even-length palindromes, such as `"abba"`
+- odd-length palindromes, such as `"racecar"`
+- multiple maximum-length palindromes, using the leftmost tie-break rule
+- arbitrary Unicode characters as normal Python string characters
+
+## Invalid input
+
+If `s` is not an instance of `str`, raise `TypeError`.
+
+## Required complexity
+
+The function must run in **O(n log n) time or better**, where `n = len(s)`. An O(n) solution such as Manacher's algorithm is acceptable.
+
+A straightforward expand-around-center implementation is correct on small inputs but is O(n²) in the worst case and does not satisfy the performance requirement.
+
+## Performance requirement tested
+
+The test suite includes a wall-clock performance test using:
+
+```python
+s = "a" * 15000
+```
+
+It asserts both:
+
+```python
+longest_palindromic_substring(s) == s
+```
+
+and that the call completes in under approximately **1.5 seconds**.
+
+This input is a worst case for O(n²) center-expansion approaches, while an O(n) or O(n log n) implementation should finish comfortably within the limit.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import time
+
+import pytest
+
+from solution import longest_palindromic_substring
+
+
+def test_empty_string_returns_empty_string():
+    assert longest_palindromic_substring("") == ""
+
+
+def test_single_character_returns_itself():
+    assert longest_palindromic_substring("x") == "x"
+
+
+def test_all_identical_characters_returns_whole_string():
+    assert longest_palindromic_substring("aaaaaaaa") == "aaaaaaaa"
+
+
+def test_no_palindrome_longer_than_one_uses_leftmost_character():
+    assert longest_palindromic_substring("abcdefg") == "a"
+
+
+def test_even_length_palindrome_embedded_in_noise():
+    assert longest_palindromic_substring("zzabbay") == "abba"
+
+
+def test_odd_length_palindrome_embedded_in_noise():
+    assert longest_palindromic_substring("xxracecaryy") == "racecar"
+
+
+def test_tie_between_overlapping_odd_palindromes_uses_leftmost():
+    assert longest_palindromic_substring("babad") == "bab"
+
+
+def test_tie_between_separate_maximum_palindromes_uses_leftmost():
+    assert longest_palindromic_substring("xyzyxabcba") == "xyzyx"
+
+
+def test_case_sensitive_comparison():
+    assert longest_palindromic_substring("Aa") == "A"
+
+
+def test_unicode_characters_are_handled_as_characters():
+    assert longest_palindromic_substring("ab😊ba") == "ab😊ba"
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        longest_palindromic_substring(["a", "a"])
+
+
+def test_long_identical_string_performance():
+    s = "a" * 15000
+
+    start = time.perf_counter()
+    result = longest_palindromic_substring(s)
+    elapsed = time.perf_counter() - start
+
+    assert result == s
+    assert elapsed < 1.5
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def longest_palindromic_substring(s: str) -> str:
+    if not isinstance(s, str):
+        raise TypeError("s must be a str")
+
+    n = len(s)
+    if n == 0:
+        return ""
+
+    odd = [0] * n
+    left = 0
+    right = -1
+
+    for i in range(n):
+        if i > right:
+            radius = 1
+        else:
+            mirror = left + right - i
+            radius = min(odd[mirror], right - i + 1)
+
+        while i - radius >= 0 and i + radius < n and s[i - radius] == s[i + radius]:
+            radius += 1
+
+        odd[i] = radius
+
+        new_left = i - radius + 1
+        new_right = i + radius - 1
+        if new_right > right:
+            left = new_left
+            right = new_right
+
+    even = [0] * n
+    left = 0
+    right = -1
+
+    for i in range(n):
+        if i > right:
+            radius = 0
+        else:
+            mirror = left + right - i + 1
+            radius = min(even[mirror], right - i + 1)
+
+        while i - radius - 1 >= 0 and i + radius < n and s[i - radius - 1] == s[i + radius]:
+            radius += 1
+
+        even[i] = radius
+
+        new_left = i - radius
+        new_right = i + radius - 1
+        if new_right > right:
+            left = new_left
+            right = new_right
+
+    best_start = 0
+    best_len = 1
+
+    for i, radius in enumerate(odd):
+        length = 2 * radius - 1
+        start = i - radius + 1
+        if length > best_len or (length == best_len and start < best_start):
+            best_start = start
+            best_len = length
+
+    for i, radius in enumerate(even):
+        length = 2 * radius
+        start = i - radius
+        if length > best_len or (length == best_len and start < best_start):
+            best_start = start
+            best_len = length
+
+    return s[best_start:best_start + best_len]
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+def longest_palindromic_substring(s: str) -> str:
+    if not isinstance(s, str):
+        raise TypeError("s must be a str")
+
+    n = len(s)
+    if n == 0:
+        return ""
+
+    best_start = 0
+    best_len = 1
+
+    def scan(left, right):
+        nonlocal best_start, best_len
+
+        while left >= 0 and right < n and s[left] == s[right]:
+            left -= 1
+            right += 1
+
+        start = left + 1
+        length = right - left - 1
+
+        if length > best_len or (length == best_len and start < best_start):
+            best_start = start
+            best_len = length
+
+    for center in range(n):
+        scan(center, center)
+        scan(center, center + 1)
+
+    return s[best_start:best_start + best_len]
+<<<END FILE>>>

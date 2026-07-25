@@ -1,0 +1,7 @@
+{
+  "task_id": "t40-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T16:54:42Z",
+  "reason": "gate2_fail: suite failed against reference (^^^^\nsolution.py:40: in rle_decode\n    char = s[j]\n           ^^^^\nE   IndexError: string index out of range\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_decode_digit_as_character - IndexError: strin...\n1 failed, 14 passed in 0.04s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

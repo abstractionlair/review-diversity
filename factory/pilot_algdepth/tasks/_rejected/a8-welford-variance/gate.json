@@ -1,0 +1,8 @@
+{
+  "task_id": "a8-welford-variance",
+  "category": "numeric",
+  "rejected_at": "2026-07-14T18:39:34Z",
+  "reason": "gate2_fail: suite failed against reference (function fsum> = math.fsum\nE    +    and   6 = len([1000000000000.0, 1.0, -1000000000000.0, -1.0, 3.5, -3.5])\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_large_and_small_magnitudes_together - assert ...\n1 failed, 9 passed in 0.05s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

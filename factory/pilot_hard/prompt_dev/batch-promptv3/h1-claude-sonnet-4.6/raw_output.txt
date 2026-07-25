@@ -1,0 +1,618 @@
+<<<FILE: task.md>>>
+# Task: Time-Windowed Rate Limiter with Token Bucket and Priority Queue
+
+## Overview
+
+Implement a `RateLimiter` class that combines a **sliding-window token bucket** with a **priority queue of pending requests**. Callers submit requests with a priority; the limiter grants tokens when available, preferring higher-priority requests. The internal state of the token bucket, the pending queue, and the grant history all interact.
+
+## Class Signature
+
+```python
+class RateLimiter:
+    def __init__(self, capacity: int, refill_rate: float, window: float):
+        ...
+```
+
+- `capacity`: maximum number of tokens the bucket can hold (integer ≥ 1).
+- `refill_rate`: tokens added per second (float > 0).
+- `window`: length of the sliding window in seconds used to track granted requests (float > 0).
+
+**Time is injected** — every method that involves time accepts a `now: float` parameter (seconds, monotonically non-decreasing). The limiter never calls `time.time()` itself.
+
+---
+
+## Methods
+
+### `add_request(request_id: str, priority: int, now: float) -> None`
+
+Enqueue a pending request.
+
+- `request_id`: unique string identifier.
+- `priority`: integer; **higher value = higher priority**.
+- `now`: current time.
+- If a request with the same `request_id` is already pending (not yet granted or cancelled), raise `ValueError`.
+- Does **not** attempt to grant the request immediately; use `tick()` for that.
+
+---
+
+### `tick(now: float) -> list[str]`
+
+Advance the limiter's clock to `now`, refill tokens, and grant as many pending requests as possible (highest priority first; ties broken by **earlier submission time**, i.e. smaller `now` at `add_request` call; if submission times are also equal, break ties by **lexicographically smaller `request_id`**).
+
+Returns a **list of `request_id`s** that were granted in this tick, in the order they were granted (highest priority first, then tie-breaking as above).
+
+- Refill formula: `new_tokens = min(capacity, current_tokens + refill_rate * elapsed)` where `elapsed = now - last_tick_time`. On the very first `tick`, elapsed is measured from time `0.0` (i.e., the limiter starts at time `0.0` with `0` tokens).
+- After refilling, grant tokens to pending requests one at a time (each grant consumes exactly **1 token**), in priority order, until either no tokens remain (fractional tokens do not count — only `floor(current_tokens)` tokens are available to grant) or no pending requests remain.
+- Granted requests are removed from the pending queue and recorded in the grant history with their grant time.
+- `now` must be ≥ the `now` of the last `tick` call; if not, raise `ValueError`.
+
+---
+
+### `cancel(request_id: str) -> bool`
+
+Cancel a pending request.
+
+- Returns `True` if the request was found in the pending queue and removed.
+- Returns `False` if the request does not exist in the pending queue (either never added, already granted, or already cancelled).
+
+---
+
+### `get_granted_count(now: float) -> int`
+
+Return the number of requests granted **within the sliding window** `(now - window, now]` (exclusive on the left, inclusive on the right).
+
+- Uses the `window` parameter from `__init__`.
+- Does **not** refill tokens or advance the clock.
+- Counts only requests whose grant time `t` satisfies `now - window < t ≤ now`.
+
+---
+
+### `pending_count() -> int`
+
+Return the number of requests currently in the pending queue (not yet granted or cancelled).
+
+---
+
+## Behavioral Edge Cases
+
+1. **Token accumulation**: tokens accumulate between ticks but never exceed `capacity`. If `refill_rate * elapsed` would push tokens above `capacity`, they are capped.
+
+2. **Fractional tokens**: only `math.floor(current_tokens)` tokens are available to grant in any single tick. E.g. if tokens = 1.7, only 1 grant is made.
+
+3. **Priority tie-breaking — submission time**: if two requests have the same priority, the one submitted earlier (smaller `now` at `add_request`) is granted first.
+
+4. **Priority tie-breaking — request_id**: if two requests have the same priority AND the same submission time, the one with the lexicographically smaller `request_id` is granted first.
+
+5. **Sliding window exclusivity**: `get_granted_count` uses a half-open interval `(now - window, now]`. A request granted at exactly `now - window` is **NOT** counted.
+
+6. **`add_request` duplicate detection**: only pending requests trigger `ValueError`. A previously granted or cancelled request with the same ID can be re-added.
+
+7. **`tick` with no pending requests**: valid; just refills tokens and returns `[]`.
+
+8. **`tick` called before any `add_request`**: valid; tokens accumulate.
+
+9. **`cancel` on granted/unknown request**: returns `False` silently.
+
+10. **Multiple ticks without `add_request`**: tokens accumulate (capped at capacity) across multiple ticks.
+
+11. **Zero elapsed time on first `tick` at `now=0.0`**: elapsed = 0.0 − 0.0 = 0, so 0 tokens added. Bucket starts empty.
+
+12. **Re-adding a cancelled or granted request_id**: allowed (no error).
+
+---
+
+## Example
+
+```python
+rl = RateLimiter(capacity=3, refill_rate=1.0, window=5.0)
+rl.add_request("a", priority=1, now=0.0)
+rl.add_request("b", priority=2, now=0.0)
+rl.add_request("c", priority=1, now=0.0)
+granted = rl.tick(now=3.0)
+# elapsed=3.0, tokens=min(3,0+3.0)=3, floor=3
+# grant order: "b"(p=2), then "a" and "c" both p=1 same time → lex: "a" < "c"
+# granted = ["b", "a", "c"]
+assert granted == ["b", "a", "c"]
+assert rl.pending_count() == 0
+assert rl.get_granted_count(now=5.0) == 3   # all within (0, 5]
+assert rl.get_granted_count(now=3.0) == 3   # all within (-2, 3] → all at t=3
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import math
+import pytest
+from solution import RateLimiter
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def make_limiter(capacity=5, refill_rate=1.0, window=10.0):
+    return RateLimiter(capacity=capacity, refill_rate=refill_rate, window=window)
+
+
+# ── basic token mechanics ─────────────────────────────────────────────────────
+
+def test_empty_tick_no_requests():
+    """tick with no pending requests returns empty list and accumulates tokens."""
+    rl = make_limiter(capacity=3, refill_rate=1.0, window=10.0)
+    result = rl.tick(now=2.0)
+    assert result == []
+    assert rl.pending_count() == 0
+
+
+def test_tokens_capped_at_capacity():
+    """Tokens do not exceed capacity even after long idle period."""
+    rl = make_limiter(capacity=3, refill_rate=2.0, window=10.0)
+    # After 100 seconds, tokens = min(3, 0 + 200) = 3
+    rl.add_request("x", priority=1, now=0.0)
+    rl.add_request("y", priority=1, now=0.0)
+    rl.add_request("z", priority=1, now=0.0)
+    rl.add_request("w", priority=1, now=0.0)
+    granted = rl.tick(now=100.0)
+    # Only 3 tokens available (capped), so only 3 grants
+    assert len(granted) == 3
+    assert rl.pending_count() == 1
+
+
+def test_fractional_tokens_floor():
+    """Only floor(tokens) grants are made; fractional part is retained."""
+    rl = make_limiter(capacity=10, refill_rate=1.0, window=10.0)
+    rl.add_request("a", priority=1, now=0.0)
+    rl.add_request("b", priority=1, now=0.0)
+    # tick at 1.5s → tokens = 1.5 → floor = 1
+    granted = rl.tick(now=1.5)
+    assert len(granted) == 1
+    assert rl.pending_count() == 1
+    # tick at 2.0s → elapsed=0.5 → tokens = 0.5 + 0.5 = 1.0 → floor = 1
+    granted2 = rl.tick(now=2.0)
+    assert len(granted2) == 1
+    assert rl.pending_count() == 0
+
+
+def test_first_tick_at_zero_no_tokens():
+    """First tick at now=0.0 gives 0 tokens (elapsed=0)."""
+    rl = make_limiter(capacity=5, refill_rate=10.0, window=10.0)
+    rl.add_request("a", priority=5, now=0.0)
+    granted = rl.tick(now=0.0)
+    assert granted == []
+    assert rl.pending_count() == 1
+
+
+# ── priority and tie-breaking ─────────────────────────────────────────────────
+
+def test_priority_ordering():
+    """Higher priority requests are granted first."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=10.0)
+    rl.add_request("low", priority=1, now=0.0)
+    rl.add_request("high", priority=9, now=0.0)
+    rl.add_request("med", priority=5, now=0.0)
+    granted = rl.tick(now=1.0)
+    assert granted == ["high", "med", "low"]
+
+
+def test_tiebreak_submission_time():
+    """Same priority: earlier submission time wins."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=10.0)
+    rl.add_request("late", priority=3, now=2.0)
+    rl.add_request("early", priority=3, now=1.0)
+    granted = rl.tick(now=5.0)
+    assert granted == ["early", "late"]
+
+
+def test_tiebreak_request_id_lexicographic():
+    """Same priority and same submission time: lexicographic request_id wins."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=10.0)
+    rl.add_request("zebra", priority=2, now=1.0)
+    rl.add_request("apple", priority=2, now=1.0)
+    rl.add_request("mango", priority=2, now=1.0)
+    granted = rl.tick(now=5.0)
+    assert granted == ["apple", "mango", "zebra"]
+
+
+def test_tiebreak_mixed():
+    """Mixed priorities and tie-breaking: comprehensive ordering test."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=10.0)
+    rl.add_request("b_hi", priority=5, now=1.0)
+    rl.add_request("a_hi", priority=5, now=1.0)
+    rl.add_request("c_lo", priority=1, now=0.5)
+    rl.add_request("d_lo", priority=1, now=1.5)
+    granted = rl.tick(now=5.0)
+    # p=5: a_hi(t=1.0) and b_hi(t=1.0) → same time, lex: a_hi < b_hi
+    # p=1: c_lo(t=0.5) < d_lo(t=1.5)
+    assert granted == ["a_hi", "b_hi", "c_lo", "d_lo"]
+
+
+# ── cancel ────────────────────────────────────────────────────────────────────
+
+def test_cancel_pending():
+    """Cancelling a pending request removes it from the queue."""
+    rl = make_limiter(capacity=5, refill_rate=1.0, window=10.0)
+    rl.add_request("r1", priority=1, now=0.0)
+    rl.add_request("r2", priority=2, now=0.0)
+    assert rl.cancel("r1") is True
+    assert rl.pending_count() == 1
+    granted = rl.tick(now=2.0)
+    assert granted == ["r2"]
+
+
+def test_cancel_nonexistent_returns_false():
+    """Cancelling unknown or already-granted request returns False."""
+    rl = make_limiter(capacity=5, refill_rate=2.0, window=10.0)
+    rl.add_request("r1", priority=1, now=0.0)
+    rl.tick(now=1.0)  # grants r1
+    assert rl.cancel("r1") is False
+    assert rl.cancel("never_added") is False
+
+
+# ── duplicate add_request ─────────────────────────────────────────────────────
+
+def test_duplicate_pending_raises():
+    """Adding a request that is already pending raises ValueError."""
+    rl = make_limiter()
+    rl.add_request("dup", priority=1, now=0.0)
+    with pytest.raises(ValueError):
+        rl.add_request("dup", priority=2, now=1.0)
+
+
+def test_readd_after_grant_ok():
+    """Re-adding a request_id after it has been granted is allowed."""
+    rl = make_limiter(capacity=5, refill_rate=2.0, window=10.0)
+    rl.add_request("r", priority=1, now=0.0)
+    rl.tick(now=1.0)  # grants r
+    # Should not raise
+    rl.add_request("r", priority=1, now=2.0)
+    assert rl.pending_count() == 1
+
+
+def test_readd_after_cancel_ok():
+    """Re-adding a request_id after it has been cancelled is allowed."""
+    rl = make_limiter(capacity=5, refill_rate=2.0, window=10.0)
+    rl.add_request("r", priority=1, now=0.0)
+    rl.cancel("r")
+    rl.add_request("r", priority=3, now=1.0)
+    assert rl.pending_count() == 1
+
+
+# ── get_granted_count sliding window ─────────────────────────────────────────
+
+def test_sliding_window_basic():
+    """get_granted_count returns only grants within (now-window, now]."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=5.0)
+    rl.add_request("a", priority=1, now=0.0)
+    rl.add_request("b", priority=1, now=0.0)
+    rl.tick(now=1.0)   # grants a, b at t=1.0 (tokens = 10*1 = 10, floor=10)
+    # window=5.0; at now=5.0: window is (0, 5] → both grants at t=1.0 included
+    assert rl.get_granted_count(now=5.0) == 2
+    # at now=6.0: window is (1, 6] → t=1.0 is NOT included (exclusive left)
+    assert rl.get_granted_count(now=6.0) == 0
+
+
+def test_sliding_window_boundary_exclusive():
+    """Grant at exactly now-window is excluded (open left boundary)."""
+    rl = make_limiter(capacity=10, refill_rate=10.0, window=3.0)
+    rl.add_request("x", priority=1, now=0.0)
+    rl.tick(now=1.0)  # grants x at t=1.0
+    # now=4.0: window=(1.0, 4.0] → t=1.0 is NOT inside (open left)
+    assert rl.get_granted_count(now=4.0) == 0
+    # now=3.999: window=(0.999, 3.999] → t=1.0 IS inside
+    assert rl.get_granted_count(now=3.999) == 1
+
+
+# ── interaction tests ─────────────────────────────────────────────────────────
+
+def test_interaction_cancel_then_tick_priority():
+    """Cancelling the top-priority request changes which request is granted."""
+    rl = make_limiter(capacity=2, refill_rate=1.0, window=10.0)
+    rl.add_request("top", priority=10, now=0.0)
+    rl.add_request("mid", priority=5, now=0.0)
+    rl.add_request("bot", priority=1, now=0.0)
+    rl.cancel("top")
+    # 2 tokens after 2 seconds
+    granted = rl.tick(now=2.0)
+    assert granted == ["mid", "bot"]
+    assert rl.pending_count() == 0
+
+
+def test_interaction_partial_grant_across_ticks():
+    """Tokens accumulate across ticks; priority ordering respected across multiple ticks."""
+    rl = make_limiter(capacity=5, refill_rate=1.0, window=20.0)
+    # Add 3 requests; only 1 token available at t=1.0
+    rl.add_request("hi", priority=3, now=0.0)
+    rl.add_request("mid", priority=2, now=0.0)
+    rl.add_request("lo", priority=1, now=0.0)
+
+    granted1 = rl.tick(now=1.0)   # 1 token → grants "hi"
+    assert granted1 == ["hi"]
+    assert rl.pending_count() == 2
+
+    granted2 = rl.tick(now=2.0)   # 1 more token → grants "mid"
+    assert granted2 == ["mid"]
+    assert rl.pending_count() == 1
+
+    granted3 = rl.tick(now=3.0)   # 1 more token → grants "lo"
+    assert granted3 == ["lo"]
+    assert rl.pending_count() == 0
+
+    # All three should be in the window (now=3.0, window=20 → (−17, 3])
+    assert rl.get_granted_count(now=3.0) == 3
+
+
+def test_interaction_window_and_refill_and_priority():
+    """get_granted_count, token refill, and priority all interact correctly."""
+    rl = make_limiter(capacity=3, refill_rate=1.0, window=4.0)
+    rl.add_request("a", priority=2, now=0.0)
+    rl.add_request("b", priority=1, now=0.0)
+    rl.tick(now=2.0)   # tokens=2 → grant a(p=2), b(p=1) at t=2.0
+    assert rl.get_granted_count(now=2.0) == 2   # window (−2, 2] → both in
+
+    rl.add_request("c", priority=3, now=2.0)
+    rl.add_request("d", priority=1, now=2.0)
+    rl.tick(now=4.0)   # elapsed=2 → tokens=2 → grant c(p=3), d(p=1) at t=4.0
+    # window=(0, 4]: a,b at t=2.0 → inside; c,d at t=4.0 → inside
+    assert rl.get_granted_count(now=4.0) == 4
+
+    # window=(2, 6]: a,b at t=2.0 → NOT inside (open left); c,d at t=4.0 → inside
+    assert rl.get_granted_count(now=6.0) == 2
+
+
+def test_interaction_tick_backward_raises():
+    """tick with now < last tick raises ValueError."""
+    rl = make_limiter()
+    rl.tick(now=5.0)
+    with pytest.raises(ValueError):
+        rl.tick(now=3.0)
+
+
+def test_interaction_full_scenario():
+    """End-to-end scenario: add, cancel, tick, re-add, tick, check window."""
+    rl = RateLimiter(capacity=3, refill_rate=1.0, window=5.0)
+
+    rl.add_request("r1", priority=1, now=0.0)
+    rl.add_request("r2", priority=3, now=0.0)
+    rl.add_request("r3", priority=2, now=0.0)
+
+    # Cancel r2 (highest priority)
+    rl.cancel("r2")
+    assert rl.pending_count() == 2
+
+    # tick at t=2.0 → 2 tokens → grant r3(p=2), r1(p=1)
+    granted = rl.tick(now=2.0)
+    assert granted == ["r3", "r1"]
+    assert rl.pending_count() == 0
+
+    # Re-add r2 with same id (was cancelled, not pending)
+    rl.add_request("r2", priority=5, now=3.0)
+    assert rl.pending_count() == 1
+
+    # tick at t=4.0 → elapsed=2 → tokens=1 → grant r2
+    granted2 = rl.tick(now=4.0)
+    assert granted2 == ["r2"]
+
+    # Sliding window at now=6.0, window=5 → (1.0, 6.0]
+    # r3 and r1 granted at t=2.0 → inside; r2 granted at t=4.0 → inside
+    assert rl.get_granted_count(now=6.0) == 3
+
+    # Sliding window at now=7.0 → (2.0, 7.0]
+    # r3 and r1 at t=2.0 → NOT inside (open left); r2 at t=4.0 → inside
+    assert rl.get_granted_count(now=7.0) == 1
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import math
+from typing import Optional
+
+
+class RateLimiter:
+    """
+    A sliding-window token bucket rate limiter with a priority queue of
+    pending requests.
+
+    Tokens refill at `refill_rate` tokens/second, capped at `capacity`.
+    Pending requests are granted in priority order (higher = first), with
+    ties broken by submission time then lexicographic request_id.
+    `get_granted_count` counts grants in the half-open window (now-window, now].
+    """
+
+    def __init__(self, capacity: int, refill_rate: float, window: float):
+        self._capacity = capacity
+        self._refill_rate = refill_rate
+        self._window = window
+
+        self._tokens: float = 0.0          # current token count
+        self._last_tick: float = 0.0       # time of last tick
+
+        # Pending requests: dict[request_id -> (priority, submit_time, request_id)]
+        # We store as a dict for O(1) lookup during cancel/duplicate-check.
+        self._pending: dict[str, tuple[int, float, str]] = {}
+
+        # Grant history: list of (grant_time, request_id) sorted by grant_time
+        self._granted: list[tuple[float, str]] = []
+
+    # ------------------------------------------------------------------ #
+    #  Public API                                                          #
+    # ------------------------------------------------------------------ #
+
+    def add_request(self, request_id: str, priority: int, now: float) -> None:
+        """Enqueue a pending request."""
+        if request_id in self._pending:
+            raise ValueError(
+                f"Request '{request_id}' is already pending."
+            )
+        # Store (priority, submit_time, request_id) for sort key construction
+        self._pending[request_id] = (priority, now, request_id)
+
+    def tick(self, now: float) -> list[str]:
+        """
+        Advance time to `now`, refill tokens, and grant pending requests
+        in priority order.  Returns list of granted request_ids.
+        """
+        if now < self._last_tick:
+            raise ValueError(
+                f"tick() called with now={now} < last_tick={self._last_tick}"
+            )
+
+        # Refill tokens
+        elapsed = now - self._last_tick
+        self._tokens = min(
+            float(self._capacity),
+            self._tokens + self._refill_rate * elapsed,
+        )
+        self._last_tick = now
+
+        # Determine how many grants we can make (floor of current tokens)
+        available = math.floor(self._tokens)
+
+        # Build sorted list of pending requests:
+        # sort key: (-priority, submit_time, request_id)
+        # — highest priority first, then earliest submit time, then lex id
+        sorted_requests = sorted(
+            self._pending.values(),
+            key=lambda entry: (-entry[0], entry[1], entry[2]),
+        )
+
+        granted: list[str] = []
+        for priority, submit_time, request_id in sorted_requests:
+            if available <= 0:
+                break
+            # Grant this request
+            granted.append(request_id)
+            self._tokens -= 1.0
+            available -= 1
+            del self._pending[request_id]
+            self._granted.append((now, request_id))
+
+        return granted
+
+    def cancel(self, request_id: str) -> bool:
+        """
+        Cancel a pending request.
+        Returns True if found and removed, False otherwise.
+        """
+        if request_id in self._pending:
+            del self._pending[request_id]
+            return True
+        return False
+
+    def get_granted_count(self, now: float) -> int:
+        """
+        Return the number of requests granted in the half-open window
+        (now - window, now].
+        """
+        cutoff = now - self._window
+        count = 0
+        for grant_time, _ in self._granted:
+            if cutoff < grant_time <= now:
+                count += 1
+        return count
+
+    def pending_count(self) -> int:
+        """Return the number of currently pending requests."""
+        return len(self._pending)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+import math
+
+
+class RateLimiter:
+    """
+    Partial implementation of the sliding-window token bucket rate limiter.
+
+    Token refill and basic granting work correctly.
+    Priority ordering is implemented but tie-breaking is INCOMPLETE:
+    when priorities are equal, requests are ordered only by submission time —
+    the secondary lexicographic tie-break on request_id is missing.
+    (The sort key uses only (-priority, submit_time) instead of
+    (-priority, submit_time, request_id).)
+    """
+
+    def __init__(self, capacity: int, refill_rate: float, window: float):
+        self._capacity = capacity
+        self._refill_rate = refill_rate
+        self._window = window
+
+        self._tokens: float = 0.0
+        self._last_tick: float = 0.0
+
+        # Pending: dict[request_id -> (priority, submit_time, request_id)]
+        self._pending: dict = {}
+
+        # Grant history: list of (grant_time, request_id)
+        self._granted: list = []
+
+    # ------------------------------------------------------------------ #
+    #  Public API                                                          #
+    # ------------------------------------------------------------------ #
+
+    def add_request(self, request_id: str, priority: int, now: float) -> None:
+        """Enqueue a pending request; raises ValueError if already pending."""
+        if request_id in self._pending:
+            raise ValueError(
+                f"Request '{request_id}' is already pending."
+            )
+        self._pending[request_id] = (priority, now, request_id)
+
+    def tick(self, now: float) -> list:
+        """
+        Advance time, refill tokens, grant pending requests.
+        Returns list of granted request_ids.
+        """
+        if now < self._last_tick:
+            raise ValueError(
+                f"tick() called with now={now} < last_tick={self._last_tick}"
+            )
+
+        # Refill tokens
+        elapsed = now - self._last_tick
+        self._tokens = min(
+            float(self._capacity),
+            self._tokens + self._refill_rate * elapsed,
+        )
+        self._last_tick = now
+
+        available = math.floor(self._tokens)
+
+        # BUG: sort key omits request_id as the final tiebreaker.
+        # When two requests share both priority and submit_time, Python's
+        # sort is stable but the iteration order of self._pending.values()
+        # is insertion order — which is not the same as lexicographic order.
+        sorted_requests = sorted(
+            self._pending.values(),
+            key=lambda entry: (-entry[0], entry[1]),   # missing entry[2]
+        )
+
+        granted = []
+        for priority, submit_time, request_id in sorted_requests:
+            if available <= 0:
+                break
+            granted.append(request_id)
+            self._tokens -= 1.0
+            available -= 1
+            del self._pending[request_id]
+            self._granted.append((now, request_id))
+
+        return granted
+
+    def cancel(self, request_id: str) -> bool:
+        """Cancel a pending request; returns True if found, False otherwise."""
+        if request_id in self._pending:
+            del self._pending[request_id]
+            return True
+        return False
+
+    def get_granted_count(self, now: float) -> int:
+        """
+        Count grants in the half-open window (now - window, now].
+        """
+        cutoff = now - self._window
+        count = 0
+        for grant_time, _ in self._granted:
+            if cutoff < grant_time <= now:
+                count += 1
+        return count
+
+    def pending_count(self) -> int:
+        """Return the number of currently pending requests."""
+        return len(self._pending)
+<<<END FILE>>>

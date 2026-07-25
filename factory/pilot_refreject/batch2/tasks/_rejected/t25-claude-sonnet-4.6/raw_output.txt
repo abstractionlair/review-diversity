@@ -1,0 +1,204 @@
+<<<FILE: task.md>>>
+# Task: Decode a Run-Length Encoded String
+
+## Overview
+
+Implement two functions: `rle_encode` and `rle_decode` for run-length encoding and decoding of strings.
+
+Run-length encoding (RLE) compresses consecutive repeated characters into a count followed by the character. For example, `"aaabbc"` encodes to `"3a2b1c"`.
+
+## Function Signatures
+
+```python
+def rle_encode(s: str) -> str:
+    ...
+
+def rle_decode(s: str) -> str:
+    ...
+```
+
+## What each function must do
+
+### `rle_encode(s: str) -> str`
+
+- Given a plain string `s`, return its run-length encoded form.
+- Each run of one or more consecutive identical characters is encoded as the **integer count** immediately followed by the **character**.
+- The count is always written (even if it is 1).
+- Characters in the input may be any printable ASCII character, including digits and spaces.
+- If `s` is empty, return `""`.
+
+**Examples:**
+- `"aaabbc"` → `"3a2b1c"`
+- `"a"` → `"1a"`
+- `"aabb"` → `"2a2b"`
+- `""` → `""`
+- `"abc"` → `"1a1b1c"`
+
+### `rle_decode(s: str) -> str`
+
+- Given a run-length encoded string `s` (as produced by `rle_encode`), return the original decoded string.
+- The encoded string consists of one or more groups, each group being a positive integer (one or more digits) followed by exactly one character.
+- Repeat the character the specified number of times.
+- If `s` is empty, return `""`.
+- If the encoded string is malformed (does not match the expected pattern of integer+character groups), raise a `ValueError`.
+
+**Examples:**
+- `"3a2b1c"` → `"aaabbc"`
+- `"1a"` → `"a"`
+- `"10z"` → `"zzzzzzzzzz"` (ten z's)
+- `""` → `""`
+- `"3a2b"` → `"aaabb"`
+
+## Behavioral Requirements
+
+1. **Encode empty string**: `rle_encode("")` returns `""`.
+2. **Decode empty string**: `rle_decode("")` returns `""`.
+3. **Encode single character**: `rle_encode("a")` returns `"1a"`.
+4. **Decode single run of 1**: `rle_decode("1a")` returns `"a"`.
+5. **Encode all same characters**: `rle_encode("aaaa")` returns `"4a"`.
+6. **Encode all distinct characters**: `rle_encode("abcd")` returns `"1a1b1c1d"`.
+7. **Encode mixed runs**: `rle_encode("aaabbc")` returns `"3a2b1c"`.
+8. **Decode multi-digit counts**: `rle_decode("10z")` returns `"z" * 10`.
+9. **Encode/decode roundtrip**: For any non-empty string of printable ASCII characters, `rle_decode(rle_encode(s))` returns `s`.
+10. **Decode raises ValueError on malformed input**: `rle_decode("abc")` raises `ValueError` because `"abc"` does not start with a digit.
+11. **Decode raises ValueError when string ends with digits**: `rle_decode("3a2")` raises `ValueError` because the trailing `"2"` has no following character.
+12. **Encode string with digit characters**: `rle_encode("111")` returns `"31"` (three ones).
+13. **Decode handles string containing digit characters**: `rle_decode("31")` returns `"111"` (three ones).
+14. **Encode string with spaces**: `rle_encode("a  b")` returns `"1a2 1b"`.
+15. **Decode string with spaces**: `rle_decode("1a2 1b")` returns `"a  b"`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import rle_encode, rle_decode
+
+
+def test_encode_empty_string():
+    assert rle_encode("") == ""
+
+
+def test_decode_empty_string():
+    assert rle_decode("") == ""
+
+
+def test_encode_single_character():
+    assert rle_encode("a") == "1a"
+
+
+def test_decode_single_run_of_one():
+    assert rle_decode("1a") == "a"
+
+
+def test_encode_all_same_characters():
+    assert rle_encode("aaaa") == "4a"
+
+
+def test_encode_all_distinct_characters():
+    assert rle_encode("abcd") == "1a1b1c1d"
+
+
+def test_encode_mixed_runs():
+    assert rle_encode("aaabbc") == "3a2b1c"
+
+
+def test_decode_multi_digit_count():
+    assert rle_decode("10z") == "z" * 10
+
+
+def test_roundtrip():
+    test_cases = [
+        "hello",
+        "aaabbbccc",
+        "aabbccdd",
+        "abcdefg",
+        "zzzzz",
+        "a b c",
+        "112233",
+    ]
+    for s in test_cases:
+        assert rle_decode(rle_encode(s)) == s, f"Roundtrip failed for: {s!r}"
+
+
+def test_decode_raises_valueerror_on_malformed_no_leading_digit():
+    with pytest.raises(ValueError):
+        rle_decode("abc")
+
+
+def test_decode_raises_valueerror_trailing_digits():
+    with pytest.raises(ValueError):
+        rle_decode("3a2")
+
+
+def test_encode_digit_characters():
+    # "111" is three '1' characters, encodes to "31"
+    assert rle_encode("111") == "31"
+
+
+def test_decode_digit_characters():
+    # "31" means three '1' characters
+    assert rle_decode("31") == "111"
+
+
+def test_encode_string_with_spaces():
+    assert rle_encode("a  b") == "1a2 1b"
+
+
+def test_decode_string_with_spaces():
+    assert rle_decode("1a2 1b") == "a  b"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import re
+
+
+def rle_encode(s: str) -> str:
+    """Encode a string using run-length encoding."""
+    if not s:
+        return ""
+
+    result = []
+    current_char = s[0]
+    count = 1
+
+    for char in s[1:]:
+        if char == current_char:
+            count += 1
+        else:
+            result.append(str(count) + current_char)
+            current_char = char
+            count = 1
+
+    # Don't forget the last run
+    result.append(str(count) + current_char)
+
+    return "".join(result)
+
+
+def rle_decode(s: str) -> str:
+    """Decode a run-length encoded string."""
+    if not s:
+        return ""
+
+    # Validate and parse: must be one or more groups of (digits)(single char)
+    # We use a regex to match the entire string
+    pattern = re.compile(r'^(\d+)([\s\S])$')
+    full_pattern = re.compile(r'^(\d+[\s\S])+$')
+
+    if not full_pattern.match(s):
+        raise ValueError(f"Malformed RLE string: {s!r}")
+
+    # Parse groups
+    group_pattern = re.compile(r'(\d+)([\s\S])')
+    result = []
+    pos = 0
+    while pos < len(s):
+        m = group_pattern.match(s, pos)
+        if m is None:
+            raise ValueError(f"Malformed RLE string at position {pos}: {s!r}")
+        count = int(m.group(1))
+        char = m.group(2)
+        result.append(char * count)
+        pos = m.end()
+
+    return "".join(result)
+<<<END FILE>>>

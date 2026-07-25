@@ -1,0 +1,7 @@
+{
+  "task_id": "t22-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T17:35:24Z",
+  "reason": "gate2_fail: suite failed against reference (sert [-1, -2, -2, 0] == [-1, -2, -2, -2]\nE     \nE     At index 3 diff: 0 != -2\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_mixed_negative_and_positive - assert [-1, -2,...\n1 failed, 14 passed in 0.04s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

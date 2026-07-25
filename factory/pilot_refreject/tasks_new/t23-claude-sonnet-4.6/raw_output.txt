@@ -1,0 +1,279 @@
+<<<FILE: task.md>>>
+# Task: Zigzag Level Order Traversal of a Binary Tree
+
+## Overview
+
+Implement a function that performs a **zigzag level order traversal** of a binary tree. In a zigzag traversal, nodes at even-numbered levels (0-indexed) are collected left-to-right, while nodes at odd-numbered levels are collected right-to-left.
+
+## Data Structure
+
+Use the following `TreeNode` class (you must define it in your solution):
+
+```python
+class TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+```
+
+## Function Signature
+
+```python
+def zigzag_level_order(root: TreeNode | None) -> list[list[int]]:
+    ...
+```
+
+### Parameters
+- `root`: The root node of a binary tree, or `None` for an empty tree.
+
+### Return Type
+- A `list` of `list[int]`, where each inner list contains the node values at that level in the appropriate direction.
+
+## Behavioral Requirements
+
+1. **Empty tree**: If `root` is `None`, return an empty list `[]`.
+
+2. **Single node**: A tree with only a root node returns `[[root.val]]`.
+
+3. **Level 0 (root level)** — even level — is traversed **left-to-right**.
+
+4. **Level 1** — odd level — is traversed **right-to-left**.
+
+5. **Level 2** — even level — is traversed **left-to-right** again.
+
+6. The pattern alternates for every subsequent level.
+
+7. **Complete binary trees**: All nodes at every level must be included.
+
+8. **Unbalanced/skewed trees**: A tree that is entirely left-skewed or right-skewed must still produce the correct zigzag output (one node per level, each in its own list; direction alternates but since there is only one node per level the values are the same regardless of direction).
+
+9. **Trees with nodes having only one child**: Nodes with a single child (left only or right only) must be handled; missing children are simply absent from the output.
+
+10. **Duplicate values**: Trees containing duplicate node values are handled correctly — all values appear in the output regardless of duplication.
+
+11. **Large/deep trees**: The function must work correctly for trees with many levels (no artificial depth limit).
+
+12. The result must contain **exactly one inner list per level**, ordered from the root level outward.
+
+## Example
+
+Given the tree:
+```
+        1
+       / \
+      2   3
+     / \ / \
+    4  5 6  7
+```
+
+Expected output: `[[1], [3, 2], [4, 5, 6, 7]]`
+
+- Level 0: [1] (left-to-right)
+- Level 1: [3, 2] (right-to-left)
+- Level 2: [4, 5, 6, 7] (left-to-right)
+
+## Another Example
+
+Given the tree:
+```
+        1
+       / \
+      2   3
+         / \
+        4   5
+```
+
+Expected output: `[[1], [3, 2], [4, 5]]`
+
+- Level 0: [1] (left-to-right)
+- Level 1: [3, 2] (right-to-left)
+- Level 2: [4, 5] (left-to-right, only children of node 3)
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+from solution import TreeNode, zigzag_level_order
+
+
+def test_empty_tree():
+    assert zigzag_level_order(None) == []
+
+
+def test_single_node():
+    root = TreeNode(1)
+    assert zigzag_level_order(root) == [[1]]
+
+
+def test_three_levels_complete():
+    # Tree:
+    #       1
+    #      / \
+    #     2   3
+    #    / \ / \
+    #   4  5 6  7
+    root = TreeNode(1,
+                    TreeNode(2, TreeNode(4), TreeNode(5)),
+                    TreeNode(3, TreeNode(6), TreeNode(7)))
+    assert zigzag_level_order(root) == [[1], [3, 2], [4, 5, 6, 7]]
+
+
+def test_two_levels():
+    # Tree:
+    #     1
+    #    / \
+    #   2   3
+    root = TreeNode(1, TreeNode(2), TreeNode(3))
+    assert zigzag_level_order(root) == [[1], [3, 2]]
+
+
+def test_level_zero_is_left_to_right():
+    # Root level should always be left-to-right (single element, but direction is even)
+    root = TreeNode(42)
+    result = zigzag_level_order(root)
+    assert result[0] == [42]
+
+
+def test_level_one_is_right_to_left():
+    root = TreeNode(1, TreeNode(2), TreeNode(3))
+    result = zigzag_level_order(root)
+    # Level 1 should be right-to-left: [3, 2]
+    assert result[1] == [3, 2]
+
+
+def test_level_two_is_left_to_right():
+    root = TreeNode(1,
+                    TreeNode(2, TreeNode(4), TreeNode(5)),
+                    TreeNode(3, TreeNode(6), TreeNode(7)))
+    result = zigzag_level_order(root)
+    # Level 2 should be left-to-right: [4, 5, 6, 7]
+    assert result[2] == [4, 5, 6, 7]
+
+
+def test_left_skewed_tree():
+    # 1 -> 2 -> 3 -> 4 (all left children)
+    root = TreeNode(1, TreeNode(2, TreeNode(3, TreeNode(4))))
+    result = zigzag_level_order(root)
+    assert result == [[1], [2], [3], [4]]
+
+
+def test_right_skewed_tree():
+    # 1 -> 2 -> 3 -> 4 (all right children)
+    root = TreeNode(1, None, TreeNode(2, None, TreeNode(3, None, TreeNode(4))))
+    result = zigzag_level_order(root)
+    assert result == [[1], [2], [3], [4]]
+
+
+def test_unbalanced_tree():
+    # Tree:
+    #     1
+    #    / \
+    #   2   3
+    #      / \
+    #     4   5
+    root = TreeNode(1,
+                    TreeNode(2),
+                    TreeNode(3, TreeNode(4), TreeNode(5)))
+    result = zigzag_level_order(root)
+    assert result == [[1], [3, 2], [4, 5]]
+
+
+def test_duplicate_values():
+    # Tree with duplicate values
+    #      5
+    #     / \
+    #    5   5
+    #   /     \
+    #  5       5
+    root = TreeNode(5,
+                    TreeNode(5, TreeNode(5), None),
+                    TreeNode(5, None, TreeNode(5)))
+    result = zigzag_level_order(root)
+    assert result == [[5], [5, 5], [5, 5]]
+
+
+def test_four_levels():
+    # Tree:
+    #           1
+    #          / \
+    #         2   3
+    #        / \
+    #       4   5
+    #      /
+    #     6
+    root = TreeNode(1,
+                    TreeNode(2,
+                             TreeNode(4, TreeNode(6), None),
+                             TreeNode(5)),
+                    TreeNode(3))
+    result = zigzag_level_order(root)
+    # Level 0: [1]          (left-to-right)
+    # Level 1: [3, 2]       (right-to-left)
+    # Level 2: [4, 5]       (left-to-right)
+    # Level 3: [6]          (right-to-left, only one node)
+    assert result == [[1], [3, 2], [4, 5], [6]]
+
+
+def test_only_left_child():
+    root = TreeNode(1, TreeNode(2), None)
+    result = zigzag_level_order(root)
+    # Level 1 is right-to-left, but only has [2]
+    assert result == [[1], [2]]
+
+
+def test_only_right_child():
+    root = TreeNode(1, None, TreeNode(3))
+    result = zigzag_level_order(root)
+    # Level 1 is right-to-left, but only has [3]
+    assert result == [[1], [3]]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections import deque
+
+
+class TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+
+
+def zigzag_level_order(root: "TreeNode | None") -> list[list[int]]:
+    """
+    Perform a zigzag level order traversal of a binary tree.
+
+    Even levels (0, 2, 4, ...) are collected left-to-right.
+    Odd levels (1, 3, 5, ...) are collected right-to-left.
+
+    Returns a list of lists, one per level.
+    """
+    if root is None:
+        return []
+
+    result = []
+    queue = deque([root])
+    level = 0
+
+    while queue:
+        level_size = len(queue)
+        level_nodes = []
+
+        for _ in range(level_size):
+            node = queue.popleft()
+            level_nodes.append(node.val)
+
+            if node.left:
+                queue.append(node.left)
+            if node.right:
+                queue.append(node.right)
+
+        # Even levels: left-to-right (keep as-is)
+        # Odd levels: right-to-left (reverse)
+        if level % 2 == 1:
+            level_nodes.reverse()
+
+        result.append(level_nodes)
+        level += 1
+
+    return result
+<<<END FILE>>>

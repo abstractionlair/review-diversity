@@ -1,0 +1,339 @@
+<<<FILE: task.md>>>
+# Task: Tokenize and Evaluate a Simple Arithmetic Expression
+
+## Overview
+
+Implement a function `evaluate(expression: str) -> float` that parses and evaluates a string containing a simple arithmetic expression and returns the result as a `float`.
+
+## Function Signature
+
+```python
+def evaluate(expression: str) -> float:
+```
+
+## Supported Operations
+
+The expression may contain:
+- Non-negative integer and decimal literals (e.g., `3`, `4.5`, `0.25`)
+- The four binary operators: `+`, `-`, `*`, `/`
+- Parentheses `(` and `)` for grouping
+- Whitespace (spaces) anywhere between tokens — whitespace must be ignored
+
+## Operator Precedence and Associativity
+
+- `*` and `/` have **higher** precedence than `+` and `-`
+- All operators are **left-associative**
+- Parentheses override precedence in the usual way
+
+## Return Type
+
+- Always return a `float`, even when the mathematical result is a whole number (e.g., `evaluate("2 + 3")` returns `5.0`).
+
+## Error Behavior
+
+Raise `ValueError` for any of the following invalid inputs:
+- Empty string or whitespace-only string
+- Division by zero (e.g., `"4 / 0"`)
+- Unmatched parentheses (e.g., `"(1 + 2"` or `"1 + 2)"`)
+- Unknown/unsupported characters in the expression
+- Expression that does not reduce to a single value (e.g., `"1 +"` or `"* 3"`)
+
+## Behavioral Requirements
+
+1. **Basic arithmetic**: `"3 + 4"` → `7.0`, `"10 - 3"` → `7.0`, `"3 * 4"` → `12.0`, `"8 / 4"` → `2.0`
+2. **Operator precedence**: `"2 + 3 * 4"` → `14.0` (not `20.0`)
+3. **Left-associativity**: `"10 - 3 - 2"` → `5.0` (not `9.0`); `"16 / 4 / 2"` → `2.0` (not `8.0`)
+4. **Parentheses**: `"(2 + 3) * 4"` → `20.0`; `"2 * (3 + (4 - 1))"` → `12.0`
+5. **Whitespace handling**: `"  3  +  4  "` → `7.0`; `"3+4"` → `7.0`
+6. **Decimal literals**: `"1.5 + 2.5"` → `4.0`; `"0.1 * 10"` → `1.0` (within float tolerance)
+7. **Nested parentheses**: `"((2 + 3))"` → `5.0`
+8. **Division producing float**: `"7 / 2"` → `3.5`
+9. **Empty / whitespace-only input**: raises `ValueError`
+10. **Division by zero**: `"4 / 0"` raises `ValueError`
+11. **Unmatched opening parenthesis**: `"(1 + 2"` raises `ValueError`
+12. **Unmatched closing parenthesis**: `"1 + 2)"` raises `ValueError`
+13. **Trailing operator / incomplete expression**: `"1 +"` raises `ValueError`
+14. **Leading operator (no left operand)**: `"* 3"` raises `ValueError`
+15. **Unknown characters**: `"1 $ 2"` raises `ValueError`
+16. **Single number**: `"42"` → `42.0`; `"3.14"` → `3.14`
+17. **Expression with only parenthesized number**: `"(7)"` → `7.0`
+
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import math
+import pytest
+from solution import evaluate
+
+
+# --- Basic arithmetic ---
+
+def test_addition():
+    assert evaluate("3 + 4") == 7.0
+
+def test_subtraction():
+    assert evaluate("10 - 3") == 7.0
+
+def test_multiplication():
+    assert evaluate("3 * 4") == 12.0
+
+def test_division():
+    assert evaluate("8 / 4") == 2.0
+
+def test_division_produces_float():
+    assert evaluate("7 / 2") == 3.5
+    assert isinstance(evaluate("7 / 2"), float)
+
+def test_single_integer():
+    assert evaluate("42") == 42.0
+    assert isinstance(evaluate("42"), float)
+
+def test_single_decimal():
+    result = evaluate("3.14")
+    assert math.isclose(result, 3.14, rel_tol=1e-9)
+
+# --- Precedence and associativity ---
+
+def test_operator_precedence_mul_over_add():
+    # 2 + 3 * 4 = 2 + 12 = 14, not (2+3)*4 = 20
+    assert evaluate("2 + 3 * 4") == 14.0
+
+def test_operator_precedence_div_over_sub():
+    # 10 - 8 / 2 = 10 - 4 = 6
+    assert evaluate("10 - 8 / 2") == 6.0
+
+def test_left_associativity_subtraction():
+    # 10 - 3 - 2 = (10 - 3) - 2 = 5, not 10 - (3 - 2) = 9
+    assert evaluate("10 - 3 - 2") == 5.0
+
+def test_left_associativity_division():
+    # 16 / 4 / 2 = (16 / 4) / 2 = 2, not 16 / (4 / 2) = 8
+    assert evaluate("16 / 4 / 2") == 2.0
+
+# --- Parentheses ---
+
+def test_parentheses_override_precedence():
+    # (2 + 3) * 4 = 20
+    assert evaluate("(2 + 3) * 4") == 20.0
+
+def test_nested_parentheses():
+    # 2 * (3 + (4 - 1)) = 2 * (3 + 3) = 2 * 6 = 12
+    assert evaluate("2 * (3 + (4 - 1))") == 12.0
+
+def test_double_nested_parentheses():
+    assert evaluate("((2 + 3))") == 5.0
+
+def test_parenthesized_single_number():
+    assert evaluate("(7)") == 7.0
+
+# --- Whitespace ---
+
+def test_whitespace_ignored():
+    assert evaluate("  3  +  4  ") == 7.0
+
+def test_no_whitespace():
+    assert evaluate("3+4") == 7.0
+
+# --- Decimals ---
+
+def test_decimal_addition():
+    result = evaluate("1.5 + 2.5")
+    assert math.isclose(result, 4.0, rel_tol=1e-9)
+
+def test_decimal_multiplication():
+    result = evaluate("0.1 * 10")
+    assert math.isclose(result, 1.0, rel_tol=1e-6)
+
+# --- Error cases ---
+
+def test_empty_string_raises():
+    with pytest.raises(ValueError):
+        evaluate("")
+
+def test_whitespace_only_raises():
+    with pytest.raises(ValueError):
+        evaluate("   ")
+
+def test_division_by_zero_raises():
+    with pytest.raises(ValueError):
+        evaluate("4 / 0")
+
+def test_unmatched_open_paren_raises():
+    with pytest.raises(ValueError):
+        evaluate("(1 + 2")
+
+def test_unmatched_close_paren_raises():
+    with pytest.raises(ValueError):
+        evaluate("1 + 2)")
+
+def test_trailing_operator_raises():
+    with pytest.raises(ValueError):
+        evaluate("1 +")
+
+def test_leading_operator_raises():
+    with pytest.raises(ValueError):
+        evaluate("* 3")
+
+def test_unknown_character_raises():
+    with pytest.raises(ValueError):
+        evaluate("1 $ 2")
+
+def test_return_type_is_float():
+    result = evaluate("2 + 3")
+    assert isinstance(result, float)
+    assert result == 5.0
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+"""
+Reference implementation of evaluate(expression: str) -> float.
+
+Uses a recursive-descent parser that handles:
+  - addition and subtraction (lowest precedence)
+  - multiplication and division (higher precedence)
+  - parentheses (highest precedence)
+  - integer and decimal number literals
+  - whitespace (ignored)
+"""
+
+
+def evaluate(expression: str) -> float:
+    """
+    Parse and evaluate a simple arithmetic expression string.
+
+    Supports +, -, *, /, parentheses, integer and decimal literals,
+    and arbitrary whitespace.
+
+    Raises ValueError for invalid input (empty, division by zero,
+    unmatched parentheses, unknown characters, malformed expressions).
+    """
+    tokens = _tokenize(expression)
+    if not tokens:
+        raise ValueError("Empty or whitespace-only expression")
+
+    parser = _Parser(tokens)
+    result = parser.parse_expression()
+    parser.expect_end()
+    return float(result)
+
+
+# ---------------------------------------------------------------------------
+# Tokenizer
+# ---------------------------------------------------------------------------
+
+def _tokenize(expression: str):
+    """
+    Convert the expression string into a list of tokens.
+    Tokens are either floats (numbers) or single-character strings for operators/parens.
+    Raises ValueError for unknown characters.
+    """
+    tokens = []
+    i = 0
+    while i < len(expression):
+        ch = expression[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch.isdigit() or ch == '.':
+            # Read a number (integer or decimal)
+            j = i
+            dot_count = 0
+            while j < len(expression) and (expression[j].isdigit() or expression[j] == '.'):
+                if expression[j] == '.':
+                    dot_count += 1
+                    if dot_count > 1:
+                        raise ValueError(f"Invalid number literal at position {j}")
+                j += 1
+            token_str = expression[i:j]
+            try:
+                tokens.append(float(token_str))
+            except ValueError:
+                raise ValueError(f"Invalid number literal: {token_str!r}")
+            i = j
+        elif ch in '+-*/()':
+            tokens.append(ch)
+            i += 1
+        else:
+            raise ValueError(f"Unknown character {ch!r} at position {i}")
+    return tokens
+
+
+# ---------------------------------------------------------------------------
+# Recursive-descent parser
+# ---------------------------------------------------------------------------
+
+class _Parser:
+    """
+    Recursive-descent parser for arithmetic expressions.
+
+    Grammar:
+        expression := term (('+' | '-') term)*
+        term       := factor (('*' | '/') factor)*
+        factor     := NUMBER | '(' expression ')'
+    """
+
+    def __init__(self, tokens):
+        self._tokens = tokens
+        self._pos = 0
+
+    def _current(self):
+        if self._pos < len(self._tokens):
+            return self._tokens[self._pos]
+        return None
+
+    def _consume(self):
+        token = self._tokens[self._pos]
+        self._pos += 1
+        return token
+
+    def parse_expression(self):
+        """expression := term (('+' | '-') term)*"""
+        left = self._parse_term()
+        while self._current() in ('+', '-'):
+            op = self._consume()
+            right = self._parse_term()
+            if op == '+':
+                left = left + right
+            else:
+                left = left - right
+        return left
+
+    def _parse_term(self):
+        """term := factor (('*' | '/') factor)*"""
+        left = self._parse_factor()
+        while self._current() in ('*', '/'):
+            op = self._consume()
+            right = self._parse_factor()
+            if op == '*':
+                left = left * right
+            else:
+                if right == 0.0:
+                    raise ValueError("Division by zero")
+                left = left / right
+        return left
+
+    def _parse_factor(self):
+        """factor := NUMBER | '(' expression ')'"""
+        token = self._current()
+        if token is None:
+            raise ValueError("Unexpected end of expression; expected a number or '('")
+        if isinstance(token, float):
+            self._consume()
+            return token
+        if token == '(':
+            self._consume()  # consume '('
+            value = self.parse_expression()
+            if self._current() != ')':
+                raise ValueError("Unmatched '(': expected ')'")
+            self._consume()  # consume ')'
+            return value
+        # token is an operator or ')'
+        raise ValueError(f"Unexpected token {token!r}; expected a number or '('")
+
+    def expect_end(self):
+        """Raise ValueError if there are unconsumed tokens."""
+        if self._current() is not None:
+            raise ValueError(
+                f"Unexpected token {self._current()!r} after expression"
+            )
+<<<END FILE>>>

@@ -1,0 +1,175 @@
+<<<FILE: task.md>>>
+# Task: Add business days to a date
+
+Implement the following function in Python:
+
+```python
+import datetime
+from collections.abc import Iterable
+
+def add_business_days(
+    start: datetime.date,
+    days: int,
+    holidays: Iterable[datetime.date] = (),
+) -> datetime.date:
+    ...
+```
+
+## Behavioral requirements
+
+- A **business day** is a calendar date that is:
+  - Monday through Friday, and
+  - not present in `holidays`.
+
+- The function returns the date reached by moving `days` business days from `start`.
+
+- The `start` date itself is **not counted** when moving forward or backward.
+  - For example, adding `1` business day to a Friday returns the following Monday unless that Monday is a holiday.
+  - If `start` itself is a holiday or weekend, it is still not counted; counting begins with the next or previous calendar day depending on the sign of `days`.
+
+- If `days` is positive:
+  - Move forward one calendar day at a time.
+  - Count only business days.
+  - Stop when exactly `days` business days have been counted.
+
+- If `days` is negative:
+  - Move backward one calendar day at a time.
+  - Count only business days.
+  - Stop when exactly `abs(days)` business days have been counted.
+
+- If `days == 0`, return `start` unchanged, even if `start` is a weekend or holiday.
+
+- Weekend dates listed in `holidays` do not have any additional effect; weekends are already non-business days.
+
+- Duplicate dates in `holidays` have no additional effect.
+
+## Input validation
+
+- `start` must be a `datetime.date` instance, but not a `datetime.datetime` instance.
+  - Otherwise, raise `TypeError`.
+
+- `days` must be an `int`, but not a `bool`.
+  - Otherwise, raise `TypeError`.
+
+- `holidays` must be iterable.
+  - If it is not iterable, raise `TypeError`.
+
+- Every item yielded by `holidays` must be a `datetime.date` instance, but not a `datetime.datetime` instance.
+  - Otherwise, raise `TypeError`.
+
+## Return type
+
+Return a `datetime.date`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import datetime as dt
+
+import pytest
+
+from solution import add_business_days
+
+
+def test_zero_days_returns_start_even_on_weekend():
+    start = dt.date(2024, 6, 1)  # Saturday
+    assert add_business_days(start, 0) == start
+
+
+def test_positive_days_skip_weekend():
+    assert add_business_days(dt.date(2024, 5, 31), 1) == dt.date(2024, 6, 3)
+
+
+def test_negative_days_skip_weekend():
+    assert add_business_days(dt.date(2024, 6, 3), -1) == dt.date(2024, 5, 31)
+
+
+def test_multiple_positive_business_days_across_weekend():
+    assert add_business_days(dt.date(2024, 6, 6), 3) == dt.date(2024, 6, 11)
+
+
+def test_holiday_is_skipped_when_moving_forward():
+    holidays = [dt.date(2024, 7, 4)]
+    assert add_business_days(dt.date(2024, 7, 3), 1, holidays) == dt.date(2024, 7, 5)
+
+
+def test_holiday_is_skipped_when_moving_backward():
+    holidays = [dt.date(2024, 7, 4)]
+    assert add_business_days(dt.date(2024, 7, 5), -1, holidays) == dt.date(2024, 7, 3)
+
+
+def test_start_date_is_not_counted_even_if_holiday():
+    holidays = [dt.date(2024, 7, 4)]
+    assert add_business_days(dt.date(2024, 7, 4), 1, holidays) == dt.date(2024, 7, 5)
+
+
+def test_weekend_holiday_and_duplicates_have_no_extra_effect():
+    holidays = [
+        dt.date(2024, 6, 1),  # Saturday
+        dt.date(2024, 6, 1),
+        dt.date(2024, 6, 2),  # Sunday
+    ]
+    assert add_business_days(dt.date(2024, 5, 31), 1, holidays) == dt.date(2024, 6, 3)
+
+
+def test_rejects_datetime_start():
+    with pytest.raises(TypeError):
+        add_business_days(dt.datetime(2024, 6, 3, 12, 0), 1)
+
+
+def test_rejects_bool_days():
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 6, 3), True)
+
+
+def test_rejects_non_iterable_holidays():
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 6, 3), 1, None)
+
+
+def test_rejects_datetime_holiday_item():
+    holidays = [dt.datetime(2024, 7, 4, 9, 0)]
+    with pytest.raises(TypeError):
+        add_business_days(dt.date(2024, 7, 3), 1, holidays)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import datetime as _dt
+
+
+def _is_plain_date(value):
+    return isinstance(value, _dt.date) and not isinstance(value, _dt.datetime)
+
+
+def add_business_days(start: _dt.date, days: int, holidays=()) -> _dt.date:
+    if not _is_plain_date(start):
+        raise TypeError("start must be a datetime.date, but not datetime.datetime")
+
+    if not isinstance(days, int) or isinstance(days, bool):
+        raise TypeError("days must be an int, but not bool")
+
+    try:
+        holiday_set = set(holidays)
+    except TypeError as exc:
+        raise TypeError("holidays must be iterable") from exc
+
+    for holiday in holiday_set:
+        if not _is_plain_date(holiday):
+            raise TypeError(
+                "each holiday must be a datetime.date, but not datetime.datetime"
+            )
+
+    if days == 0:
+        return start
+
+    step = 1 if days > 0 else -1
+    remaining = abs(days)
+    current = start
+    one_day = _dt.timedelta(days=step)
+
+    while remaining:
+        current += one_day
+        if current.weekday() < 5 and current not in holiday_set:
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

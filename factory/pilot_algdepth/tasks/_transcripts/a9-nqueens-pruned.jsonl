@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a9-nqueens-pruned", "prompt_tokens": 2416, "completion_tokens": 4420, "total_tokens": 6836, "timestamp": "2026-07-14T18:50:24Z", "attempt": 0}

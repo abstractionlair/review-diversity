@@ -1,0 +1,676 @@
+<<<FILE: task.md>>>
+# Task: deterministic delayed priority scheduler
+
+Implement a module `solution.py` exporting a single public class, `JobScheduler`.
+
+`JobScheduler` manages uniquely identified jobs. Each active job has:
+
+- a string `job_id`
+- an integer `priority`
+- an integer `ready_at` time
+- an arbitrary `payload`
+- an internal FIFO sequence number used only for tie-breaking
+
+The scheduler has a deterministic integer clock. It must never read the real system clock.
+
+## Required API
+
+```python
+from typing import Any
+
+class JobScheduler:
+    def __init__(self, start_time: int = 0) -> None: ...
+
+    @property
+    def now(self) -> int: ...
+
+    def add(
+        self,
+        job_id: str,
+        priority: int = 0,
+        delay: int = 0,
+        payload: Any = None,
+    ) -> bool: ...
+
+    def advance(self, seconds: int) -> int: ...
+
+    def reschedule(
+        self,
+        job_id: str,
+        *,
+        priority: int | None = None,
+        delay: int | None = None,
+        payload: Any = None,
+        replace_payload: bool = False,
+    ) -> bool: ...
+
+    def cancel(self, job_id: str) -> bool: ...
+
+    def peek_ready(self) -> tuple[str, Any] | None: ...
+
+    def pop_ready(self) -> tuple[str, Any] | None: ...
+
+    def pending(self) -> list[tuple[str, int, int, Any]]: ...
+```
+
+## Validation and errors
+
+- `start_time`, `delay`, and `seconds` must be integers and must be non-negative.
+  - Raise `TypeError` if one is not an `int`.
+  - Raise `ValueError` if one is negative.
+- `priority` must be an integer whenever a priority value is supplied.
+  - Raise `TypeError` if it is not an `int`.
+- `job_id` must be a non-empty string.
+  - Raise `TypeError` if it is not a `str`.
+  - Raise `ValueError` if it is `""`.
+- `replace_payload` must be a `bool`.
+  - Raise `TypeError` otherwise.
+- Validation happens before checking whether a job exists. For example, `reschedule("missing", delay=-1)` raises `ValueError` rather than returning `False`.
+
+## Clock behavior
+
+- `now` returns the scheduler's current integer time.
+- `advance(seconds)` increases the current time by `seconds` and returns the new time.
+- Advancing by `0` is allowed and leaves the time unchanged.
+
+## Adding jobs
+
+`add(job_id, priority=0, delay=0, payload=None)` creates or replaces an active job.
+
+- The job's `ready_at` time is `now + delay`.
+- A job is ready when `ready_at <= now`.
+- If `job_id` was not active, return `True`.
+- If `job_id` was already active, replace its priority, delay/ready time, payload, and FIFO sequence number, then return `False`.
+- Re-adding an existing active job gives it a new FIFO sequence number, so it becomes newer than jobs that were already active.
+
+Canceled and popped jobs are no longer active. Adding their `job_id` again is treated as a new job and returns `True`.
+
+## Rescheduling jobs
+
+`reschedule(...)` updates an existing active job.
+
+- If `job_id` is not active, return `False`.
+- If `priority` is not `None`, replace the job's priority.
+- If `delay` is not `None`, set the job's `ready_at` to `now + delay`.
+- If `replace_payload` is `True`, replace the payload with the `payload` argument. This must allow setting the payload to `None`.
+- If `replace_payload` is `False`, leave the existing payload unchanged.
+- Every successful `reschedule` gives the job a new FIFO sequence number, even if no priority, delay, or payload value changes.
+- Return `True` after successfully rescheduling an active job.
+
+## Canceling jobs
+
+`cancel(job_id)` removes an active job.
+
+- Return `True` if a job was active and was removed.
+- Return `False` if no active job had that id.
+- Canceling a job prevents it from being returned by `peek_ready`, `pop_ready`, or `pending`.
+
+## Ready job ordering
+
+`peek_ready()` and `pop_ready()` consider only jobs whose `ready_at <= now`.
+
+Among ready jobs, choose the job with:
+
+1. higher `priority` first
+2. if priorities tie, earlier `ready_at` first
+3. if both tie, earlier FIFO sequence number first
+
+Important edge case: a future high-priority job must not block a currently ready lower-priority job. Priority is compared only among jobs that are ready.
+
+`peek_ready()` returns `(job_id, payload)` for the chosen ready job without removing it, or `None` if no jobs are ready.
+
+`pop_ready()` returns `(job_id, payload)` for the chosen ready job and removes it, or `None` if no jobs are ready.
+
+## Pending snapshot
+
+`pending()` returns a list of active jobs as tuples:
+
+```python
+(job_id, priority, ready_at, payload)
+```
+
+The returned list is ordered as follows:
+
+1. All currently ready jobs first, in the exact order they would be popped at the current time.
+2. Then all future jobs, ordered by:
+   - earlier `ready_at` first
+   - then higher `priority`
+   - then earlier FIFO sequence number
+
+Calling `pending()` must not mutate scheduler state.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import JobScheduler
+
+
+def test_add_ready_pop_priority_then_fifo():
+    sched = JobScheduler()
+    assert sched.add("a", priority=1, payload="A") is True
+    assert sched.add("b", priority=1, payload="B") is True
+    assert sched.add("c", priority=5, payload="C") is True
+
+    assert sched.peek_ready() == ("c", "C")
+    assert sched.peek_ready() == ("c", "C")
+
+    assert sched.pop_ready() == ("c", "C")
+    assert sched.pop_ready() == ("a", "A")
+    assert sched.pop_ready() == ("b", "B")
+    assert sched.pop_ready() is None
+
+
+def test_delay_and_advance_make_job_ready_at_exact_time():
+    sched = JobScheduler(start_time=10)
+    assert sched.now == 10
+    sched.add("later", priority=3, delay=5, payload={"x": 1})
+
+    assert sched.peek_ready() is None
+    assert sched.advance(4) == 14
+    assert sched.pop_ready() is None
+    assert sched.advance(1) == 15
+    assert sched.peek_ready() == ("later", {"x": 1})
+    assert sched.pop_ready() == ("later", {"x": 1})
+
+
+def test_future_high_priority_does_not_block_ready_lower_priority():
+    sched = JobScheduler()
+    sched.add("future", priority=100, delay=10, payload="future")
+    sched.add("ready", priority=0, delay=0, payload="ready")
+
+    assert sched.pop_ready() == ("ready", "ready")
+    assert sched.peek_ready() is None
+
+    sched.advance(10)
+    assert sched.pop_ready() == ("future", "future")
+
+
+def test_priority_applies_among_jobs_ready_at_current_time_only():
+    sched = JobScheduler()
+    sched.add("low-now", priority=1, delay=0, payload="low")
+    sched.add("high-later", priority=99, delay=2, payload="high")
+    sched.add("mid-now", priority=5, delay=0, payload="mid")
+
+    assert sched.pop_ready() == ("mid-now", "mid")
+    assert sched.pop_ready() == ("low-now", "low")
+    assert sched.pop_ready() is None
+
+    sched.advance(2)
+    assert sched.pop_ready() == ("high-later", "high")
+
+
+def test_cancel_removes_job_and_is_idempotent():
+    sched = JobScheduler()
+    sched.add("x", priority=10, payload="X")
+    sched.add("y", priority=1, payload="Y")
+
+    assert sched.cancel("x") is True
+    assert sched.cancel("x") is False
+    assert sched.pop_ready() == ("y", "Y")
+    assert sched.pop_ready() is None
+
+
+def test_add_existing_replaces_and_moves_to_back_of_equal_tie():
+    sched = JobScheduler()
+    assert sched.add("a", priority=1, payload="old-a") is True
+    assert sched.add("b", priority=1, payload="b") is True
+
+    assert sched.add("a", priority=1, payload="new-a") is False
+
+    assert sched.pop_ready() == ("b", "b")
+    assert sched.pop_ready() == ("a", "new-a")
+
+
+def test_reschedule_delay_is_measured_from_current_time():
+    sched = JobScheduler()
+    sched.add("job", priority=1, delay=10, payload="payload")
+
+    sched.advance(4)
+    assert sched.reschedule("job", delay=3) is True
+
+    sched.advance(2)
+    assert sched.pop_ready() is None
+    sched.advance(1)
+    assert sched.pop_ready() == ("job", "payload")
+
+
+def test_reschedule_can_change_priority_and_payload_to_none():
+    sched = JobScheduler()
+    sched.add("a", priority=1, payload="old")
+    sched.add("b", priority=1, payload="b")
+
+    assert sched.reschedule(
+        "a",
+        priority=5,
+        payload=None,
+        replace_payload=True,
+    ) is True
+
+    assert sched.pop_ready() == ("a", None)
+    assert sched.pop_ready() == ("b", "b")
+
+
+def test_reschedule_without_field_changes_refreshes_fifo_position():
+    sched = JobScheduler()
+    sched.add("a", priority=2, payload="A")
+    sched.add("b", priority=2, payload="B")
+
+    assert sched.reschedule("a") is True
+
+    assert sched.pop_ready() == ("b", "B")
+    assert sched.pop_ready() == ("a", "A")
+
+
+def test_reschedule_missing_job_returns_false_without_changing_state():
+    sched = JobScheduler()
+    sched.add("real", priority=4, payload="R")
+
+    assert sched.reschedule("ghost", priority=100, delay=0) is False
+    assert sched.pop_ready() == ("real", "R")
+    assert sched.pop_ready() is None
+
+
+def test_cancel_then_readd_same_id_is_new_job():
+    sched = JobScheduler()
+    sched.add("again", priority=10, payload="old")
+    assert sched.cancel("again") is True
+
+    assert sched.add("again", priority=1, payload="new") is True
+    assert sched.pop_ready() == ("again", "new")
+
+
+def test_pending_orders_ready_jobs_before_future_jobs():
+    sched = JobScheduler(start_time=5)
+    sched.add("future1", priority=1, delay=3, payload="f1")
+    sched.add("ready-high", priority=5, delay=0, payload="rh")
+    sched.add("future2", priority=10, delay=1, payload="f2")
+    sched.add("ready-low", priority=0, delay=0, payload="rl")
+
+    assert sched.pending() == [
+        ("ready-high", 5, 5, "rh"),
+        ("ready-low", 0, 5, "rl"),
+        ("future2", 10, 6, "f2"),
+        ("future1", 1, 8, "f1"),
+    ]
+
+    assert sched.pop_ready() == ("ready-high", "rh")
+    assert sched.pending() == [
+        ("ready-low", 0, 5, "rl"),
+        ("future2", 10, 6, "f2"),
+        ("future1", 1, 8, "f1"),
+    ]
+
+
+def test_validation_errors_for_negative_times_and_empty_ids():
+    with pytest.raises(ValueError):
+        JobScheduler(start_time=-1)
+
+    sched = JobScheduler()
+
+    with pytest.raises(ValueError):
+        sched.add("x", delay=-1)
+
+    with pytest.raises(ValueError):
+        sched.advance(-1)
+
+    with pytest.raises(ValueError):
+        sched.add("")
+
+    sched.add("real")
+    with pytest.raises(ValueError):
+        sched.reschedule("real", delay=-5)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from typing import Any
+
+__all__ = ["JobScheduler"]
+
+
+class _Job:
+    __slots__ = ("job_id", "priority", "ready_at", "payload", "seq")
+
+    def __init__(
+        self,
+        job_id: str,
+        priority: int,
+        ready_at: int,
+        payload: Any,
+        seq: int,
+    ) -> None:
+        self.job_id = job_id
+        self.priority = priority
+        self.ready_at = ready_at
+        self.payload = payload
+        self.seq = seq
+
+    def ready_tuple(self) -> tuple[int, int, int]:
+        return (-self.priority, self.ready_at, self.seq)
+
+    def future_tuple(self) -> tuple[int, int, int]:
+        return (self.ready_at, -self.priority, self.seq)
+
+    def snapshot(self) -> tuple[str, int, int, Any]:
+        return (self.job_id, self.priority, self.ready_at, self.payload)
+
+
+class JobScheduler:
+    def __init__(self, start_time: int = 0) -> None:
+        self._check_nonnegative_int(start_time, "start_time")
+        self._now = start_time
+        self._jobs: dict[str, _Job] = {}
+        self._next_seq = 0
+
+    @property
+    def now(self) -> int:
+        return self._now
+
+    def add(
+        self,
+        job_id: str,
+        priority: int = 0,
+        delay: int = 0,
+        payload: Any = None,
+    ) -> bool:
+        self._check_job_id(job_id)
+        self._check_int(priority, "priority")
+        self._check_nonnegative_int(delay, "delay")
+
+        is_new = job_id not in self._jobs
+        ready_at = self._now + delay
+        seq = self._take_seq()
+        self._jobs[job_id] = _Job(job_id, priority, ready_at, payload, seq)
+        return is_new
+
+    def advance(self, seconds: int) -> int:
+        self._check_nonnegative_int(seconds, "seconds")
+        self._now += seconds
+        return self._now
+
+    def reschedule(
+        self,
+        job_id: str,
+        *,
+        priority: int | None = None,
+        delay: int | None = None,
+        payload: Any = None,
+        replace_payload: bool = False,
+    ) -> bool:
+        self._check_job_id(job_id)
+        if priority is not None:
+            self._check_int(priority, "priority")
+        if delay is not None:
+            self._check_nonnegative_int(delay, "delay")
+        self._check_bool(replace_payload, "replace_payload")
+
+        job = self._jobs.get(job_id)
+        if job is None:
+            return False
+
+        if priority is not None:
+            job.priority = priority
+        if delay is not None:
+            job.ready_at = self._now + delay
+        if replace_payload:
+            job.payload = payload
+        job.seq = self._take_seq()
+        return True
+
+    def cancel(self, job_id: str) -> bool:
+        self._check_job_id(job_id)
+        if job_id in self._jobs:
+            del self._jobs[job_id]
+            return True
+        return False
+
+    def peek_ready(self) -> tuple[str, Any] | None:
+        job = self._best_ready_job()
+        if job is None:
+            return None
+        return (job.job_id, job.payload)
+
+    def pop_ready(self) -> tuple[str, Any] | None:
+        job = self._best_ready_job()
+        if job is None:
+            return None
+        result = (job.job_id, job.payload)
+        del self._jobs[job.job_id]
+        return result
+
+    def pending(self) -> list[tuple[str, int, int, Any]]:
+        ready: list[_Job] = []
+        future: list[_Job] = []
+
+        for job in self._jobs.values():
+            if job.ready_at <= self._now:
+                ready.append(job)
+            else:
+                future.append(job)
+
+        ready.sort(key=lambda job: job.ready_tuple())
+        future.sort(key=lambda job: job.future_tuple())
+
+        ordered = ready + future
+        return [job.snapshot() for job in ordered]
+
+    def _best_ready_job(self) -> _Job | None:
+        best_job: _Job | None = None
+        best_key: tuple[int, int, int] | None = None
+
+        for job in self._jobs.values():
+            if job.ready_at > self._now:
+                continue
+
+            key = job.ready_tuple()
+            if best_key is None or key < best_key:
+                best_key = key
+                best_job = job
+
+        return best_job
+
+    def _take_seq(self) -> int:
+        seq = self._next_seq
+        self._next_seq += 1
+        return seq
+
+    @staticmethod
+    def _check_int(value: Any, name: str) -> None:
+        if type(value) is not int:
+            raise TypeError(f"{name} must be an int")
+
+    @classmethod
+    def _check_nonnegative_int(cls, value: Any, name: str) -> None:
+        cls._check_int(value, name)
+        if value < 0:
+            raise ValueError(f"{name} must be non-negative")
+
+    @staticmethod
+    def _check_job_id(job_id: Any) -> None:
+        if type(job_id) is not str:
+            raise TypeError("job_id must be a str")
+        if job_id == "":
+            raise ValueError("job_id must be non-empty")
+
+    @staticmethod
+    def _check_bool(value: Any, name: str) -> None:
+        if type(value) is not bool:
+            raise TypeError(f"{name} must be a bool")
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+from typing import Any
+
+__all__ = ["JobScheduler"]
+
+
+class _Job:
+    __slots__ = ("job_id", "priority", "ready_at", "payload", "seq")
+
+    def __init__(
+        self,
+        job_id: str,
+        priority: int,
+        ready_at: int,
+        payload: Any,
+        seq: int,
+    ) -> None:
+        self.job_id = job_id
+        self.priority = priority
+        self.ready_at = ready_at
+        self.payload = payload
+        self.seq = seq
+
+    def ready_tuple(self) -> tuple[int, int, int]:
+        return (-self.priority, self.ready_at, self.seq)
+
+    def future_tuple(self) -> tuple[int, int, int]:
+        return (self.ready_at, -self.priority, self.seq)
+
+    def snapshot(self) -> tuple[str, int, int, Any]:
+        return (self.job_id, self.priority, self.ready_at, self.payload)
+
+
+class JobScheduler:
+    def __init__(self, start_time: int = 0) -> None:
+        self._check_nonnegative_int(start_time, "start_time")
+        self._now = start_time
+        self._jobs: dict[str, _Job] = {}
+        self._next_seq = 0
+
+    @property
+    def now(self) -> int:
+        return self._now
+
+    def add(
+        self,
+        job_id: str,
+        priority: int = 0,
+        delay: int = 0,
+        payload: Any = None,
+    ) -> bool:
+        self._check_job_id(job_id)
+        self._check_int(priority, "priority")
+        self._check_nonnegative_int(delay, "delay")
+
+        is_new = job_id not in self._jobs
+        self._jobs[job_id] = _Job(
+            job_id,
+            priority,
+            self._now + delay,
+            payload,
+            self._take_seq(),
+        )
+        return is_new
+
+    def advance(self, seconds: int) -> int:
+        self._check_nonnegative_int(seconds, "seconds")
+        self._now += seconds
+        return self._now
+
+    def reschedule(
+        self,
+        job_id: str,
+        *,
+        priority: int | None = None,
+        delay: int | None = None,
+        payload: Any = None,
+        replace_payload: bool = False,
+    ) -> bool:
+        self._check_job_id(job_id)
+        if priority is not None:
+            self._check_int(priority, "priority")
+        if delay is not None:
+            self._check_nonnegative_int(delay, "delay")
+        self._check_bool(replace_payload, "replace_payload")
+
+        job = self._jobs.get(job_id)
+        if job is None:
+            return False
+
+        if priority is not None:
+            job.priority = priority
+        if delay is not None:
+            job.ready_at = self._now + delay
+        if replace_payload:
+            job.payload = payload
+        return True
+
+    def cancel(self, job_id: str) -> bool:
+        self._check_job_id(job_id)
+        if job_id in self._jobs:
+            del self._jobs[job_id]
+            return True
+        return False
+
+    def peek_ready(self) -> tuple[str, Any] | None:
+        job = self._best_ready_job()
+        if job is None:
+            return None
+        return (job.job_id, job.payload)
+
+    def pop_ready(self) -> tuple[str, Any] | None:
+        job = self._best_ready_job()
+        if job is None:
+            return None
+        result = (job.job_id, job.payload)
+        del self._jobs[job.job_id]
+        return result
+
+    def pending(self) -> list[tuple[str, int, int, Any]]:
+        ready: list[_Job] = []
+        future: list[_Job] = []
+
+        for job in self._jobs.values():
+            if job.ready_at <= self._now:
+                ready.append(job)
+            else:
+                future.append(job)
+
+        ready.sort(key=lambda job: job.ready_tuple())
+        future.sort(key=lambda job: job.future_tuple())
+        return [job.snapshot() for job in ready + future]
+
+    def _best_ready_job(self) -> _Job | None:
+        best_job: _Job | None = None
+        best_key: tuple[int, int, int] | None = None
+
+        for job in self._jobs.values():
+            if job.ready_at > self._now:
+                continue
+
+            key = job.ready_tuple()
+            if best_key is None or key < best_key:
+                best_key = key
+                best_job = job
+
+        return best_job
+
+    def _take_seq(self) -> int:
+        seq = self._next_seq
+        self._next_seq += 1
+        return seq
+
+    @staticmethod
+    def _check_int(value: Any, name: str) -> None:
+        if type(value) is not int:
+            raise TypeError(f"{name} must be an int")
+
+    @classmethod
+    def _check_nonnegative_int(cls, value: Any, name: str) -> None:
+        cls._check_int(value, name)
+        if value < 0:
+            raise ValueError(f"{name} must be non-negative")
+
+    @staticmethod
+    def _check_job_id(job_id: Any) -> None:
+        if type(job_id) is not str:
+            raise TypeError("job_id must be a str")
+        if job_id == "":
+            raise ValueError("job_id must be non-empty")
+
+    @staticmethod
+    def _check_bool(value: Any, name: str) -> None:
+        if type(value) is not bool:
+            raise TypeError(f"{name} must be a bool")
+<<<END FILE>>>

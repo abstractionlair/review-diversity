@@ -1,0 +1,522 @@
+<<<FILE: task.md>>>
+# Task: Time-Windowed Rate Limiter with Token Bucket
+
+Implement a `RateLimiter` class that combines a **sliding-window counter** with a **token bucket** to enforce two independent rate limits simultaneously. A request is allowed only if it passes **both** checks.
+
+## Class Signature
+
+```python
+class RateLimiter:
+    def __init__(self, window_seconds: int, window_max_requests: int,
+                 bucket_capacity: int, refill_rate: float):
+        ...
+
+    def allow_request(self, client_id: str, current_time: float) -> bool:
+        ...
+
+    def get_window_count(self, client_id: str, current_time: float) -> int:
+        ...
+
+    def get_bucket_tokens(self, client_id: str, current_time: float) -> float:
+        ...
+
+    def reset_client(self, client_id: str) -> None:
+        ...
+```
+
+## Constructor Parameters
+
+- `window_seconds` (`int`): The width of the sliding time window in seconds.
+- `window_max_requests` (`int`): Maximum number of requests allowed within the sliding window per client.
+- `bucket_capacity` (`int`): Maximum number of tokens in the token bucket per client.
+- `refill_rate` (`float`): Tokens added per second to each client's bucket.
+
+## Method Descriptions
+
+### `allow_request(client_id: str, current_time: float) -> bool`
+
+Attempt to process a request for `client_id` at `current_time`.
+
+Returns `True` if **both** of the following conditions hold at the moment of the call:
+1. **Sliding window check**: The number of recorded requests for this client within `(current_time - window_seconds, current_time]` is strictly less than `window_max_requests` **before** counting this request.
+2. **Token bucket check**: The client's bucket (after applying any token refill up to `current_time`) contains at least 1.0 token.
+
+If **both** checks pass:
+- Record the current request timestamp in the sliding window log for this client.
+- Deduct exactly 1.0 token from the bucket.
+- Return `True`.
+
+If **either** check fails:
+- Do **not** record the timestamp.
+- Do **not** deduct any token.
+- Return `False`.
+
+**New clients** (first time seen) start with a full bucket (`bucket_capacity` tokens) and an empty window log.
+
+### `get_window_count(client_id: str, current_time: float) -> int`
+
+Returns the number of requests recorded for `client_id` within the window `(current_time - window_seconds, current_time]`.
+
+This method does **not** modify any state (no recording, no token changes). It does **not** create a new client entry if the client has never been seen.
+
+### `get_bucket_tokens(client_id: str, current_time: float) -> float`
+
+Returns the current number of tokens available for `client_id` after applying refill up to `current_time`, capped at `bucket_capacity`.
+
+This method does **not** modify any state. It does **not** create a new client entry if the client has never been seen. If the client has never been seen, return `bucket_capacity` (they would start full).
+
+### `reset_client(client_id: str) -> None`
+
+Remove all state for `client_id`. After a reset, the client is treated as brand new (full bucket, empty window log) on the next request.
+
+## Behavioral Edge Cases
+
+1. **Sliding window boundary**: A timestamp at exactly `current_time - window_seconds` is **outside** the window (strict inequality: the window is `(current_time - window_seconds, current_time]`). A timestamp at `current_time - window_seconds + epsilon` is inside.
+
+2. **Token bucket refill cap**: Tokens are capped at `bucket_capacity`. If `elapsed * refill_rate` would push tokens above capacity, they remain at capacity.
+
+3. **Refill on read vs. write**: `get_bucket_tokens` computes the refilled value without storing it. `allow_request` applies the refill **before** checking, and the stored token count is updated only when the request is allowed (deduct 1.0 from refilled value).
+
+4. **Both checks must pass**: If the window is full but the bucket has tokens, the request is denied and nothing changes. If the bucket is empty but the window has room, the request is denied and nothing changes.
+
+5. **Window log only grows on successful requests**: Denied requests do not add a timestamp to the window log.
+
+6. **Interaction between allow and get methods**: `get_window_count` and `get_bucket_tokens` reflect the state **after** all previous `allow_request` calls (successful ones). They compute window trimming and token refill on the fly without mutating state.
+
+7. **reset_client** on an unknown client is a no-op (no error).
+
+8. **Multiple clients are independent**: State for `"alice"` does not affect state for `"bob"`.
+
+9. **Zero elapsed time**: If `allow_request` is called twice with the same `current_time`, refill adds 0 tokens on the second call.
+
+10. **Fractional tokens**: `get_bucket_tokens` returns a `float`. After a refill of 0.5 seconds at rate 1.0, the bucket has `prev_tokens + 0.5` (capped at capacity).
+
+## Example
+
+```python
+rl = RateLimiter(window_seconds=10, window_max_requests=3,
+                 bucket_capacity=5, refill_rate=1.0)
+
+rl.allow_request("alice", 100.0)  # True  (window=1, bucket=4.0)
+rl.allow_request("alice", 101.0)  # True  (window=2, bucket=4.0 after +1 refill - 1 = 4.0? No: 4+1=5 cap, -1=4.0)
+# Actually: after first call bucket=4.0, at t=101 refill adds 1.0 → min(4+1,5)=5, then -1 = 4.0
+rl.allow_request("alice", 102.0)  # True  (window=3, bucket=4.0)
+rl.allow_request("alice", 103.0)  # False (window already has 3 requests in (93,103])
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import RateLimiter
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def make_rl(ws=10, wm=3, bc=5, rr=1.0):
+    return RateLimiter(window_seconds=ws, window_max_requests=wm,
+                       bucket_capacity=bc, refill_rate=rr)
+
+
+# ── basic allow / deny ────────────────────────────────────────────────────────
+
+def test_new_client_first_request_allowed():
+    rl = make_rl()
+    assert rl.allow_request("alice", 100.0) is True
+
+
+def test_window_limit_blocks_excess():
+    rl = make_rl(ws=10, wm=3, bc=10, rr=2.0)
+    assert rl.allow_request("alice", 100.0) is True
+    assert rl.allow_request("alice", 100.0) is True
+    assert rl.allow_request("alice", 100.0) is True
+    # window now has 3 requests; 4th must be denied
+    assert rl.allow_request("alice", 100.0) is False
+
+
+def test_bucket_empty_blocks_request():
+    # bucket_capacity=2, refill_rate=0 → bucket empties after 2 requests, never refills
+    rl = make_rl(ws=100, wm=50, bc=2, rr=0.0)
+    assert rl.allow_request("bob", 1.0) is True
+    assert rl.allow_request("bob", 1.0) is True
+    assert rl.allow_request("bob", 1.0) is False
+
+
+def test_denied_request_does_not_consume_token():
+    # window blocks the request; bucket should be unchanged
+    rl = make_rl(ws=10, wm=1, bc=5, rr=0.0)
+    assert rl.allow_request("alice", 100.0) is True   # window=1, bucket=4
+    assert rl.allow_request("alice", 100.0) is False  # window full → denied
+    # token count should still be 4 (not 3)
+    assert rl.get_bucket_tokens("alice", 100.0) == pytest.approx(4.0)
+
+
+def test_denied_request_does_not_record_timestamp():
+    rl = make_rl(ws=10, wm=2, bc=5, rr=0.0)
+    assert rl.allow_request("alice", 100.0) is True
+    assert rl.allow_request("alice", 100.0) is True
+    assert rl.allow_request("alice", 100.0) is False  # denied
+    # window count should be 2, not 3
+    assert rl.get_window_count("alice", 100.0) == 2
+
+
+# ── sliding window edge cases ─────────────────────────────────────────────────
+
+def test_sliding_window_expires_old_requests():
+    rl = make_rl(ws=10, wm=3, bc=100, rr=0.0)
+    rl.allow_request("alice", 100.0)
+    rl.allow_request("alice", 101.0)
+    rl.allow_request("alice", 102.0)
+    # at t=112, all three are outside (102, 112] — window=(102,112]
+    # t=100 ≤ 102 → outside; t=101 ≤ 102 → outside; t=102 ≤ 102 → outside (strict)
+    assert rl.allow_request("alice", 112.0) is True
+
+
+def test_sliding_window_boundary_strict():
+    """Timestamp exactly at current_time - window_seconds is NOT in window."""
+    rl = make_rl(ws=10, wm=1, bc=100, rr=0.0)
+    rl.allow_request("alice", 100.0)   # recorded at t=100
+    # at t=110, window is (100, 110]; t=100 is NOT included → count=0
+    assert rl.allow_request("alice", 110.0) is True
+
+
+def test_sliding_window_boundary_inside():
+    """Timestamp at current_time - window_seconds + epsilon IS in window."""
+    rl = make_rl(ws=10, wm=1, bc=100, rr=0.0)
+    rl.allow_request("alice", 100.1)   # recorded at t=100.1
+    # at t=110, window is (100, 110]; t=100.1 IS included → count=1
+    assert rl.allow_request("alice", 110.0) is False
+
+
+# ── token bucket edge cases ───────────────────────────────────────────────────
+
+def test_bucket_refill_caps_at_capacity():
+    rl = make_rl(ws=100, wm=50, bc=5, rr=10.0)
+    rl.allow_request("alice", 100.0)   # bucket: 5-1=4, stored at t=100
+    # 10 seconds later: refill = 10*10=100 tokens, capped at 5 → bucket=5
+    assert rl.get_bucket_tokens("alice", 110.0) == pytest.approx(5.0)
+
+
+def test_bucket_refill_fractional():
+    rl = make_rl(ws=100, wm=50, bc=10, rr=1.0)
+    rl.allow_request("alice", 100.0)   # bucket: 10-1=9, stored at t=100
+    # 0.5 seconds later: refill = 0.5 → bucket = 9.5
+    assert rl.get_bucket_tokens("alice", 100.5) == pytest.approx(9.5)
+
+
+def test_bucket_refill_applied_before_allow_check():
+    """Bucket refill happens before the allow check, enabling a previously-empty bucket."""
+    rl = make_rl(ws=100, wm=50, bc=2, rr=1.0)
+    rl.allow_request("alice", 100.0)   # bucket: 2-1=1
+    rl.allow_request("alice", 100.0)   # bucket: 1-1=0
+    # bucket is now 0; after 1.0s refill → 1 token → allow
+    assert rl.allow_request("alice", 101.0) is True
+
+
+def test_get_bucket_tokens_unknown_client_returns_capacity():
+    rl = make_rl(ws=10, wm=3, bc=7, rr=1.0)
+    assert rl.get_bucket_tokens("unknown", 100.0) == pytest.approx(7.0)
+
+
+def test_get_window_count_unknown_client_returns_zero():
+    rl = make_rl()
+    assert rl.get_window_count("nobody", 100.0) == 0
+
+
+# ── interaction tests ─────────────────────────────────────────────────────────
+
+def test_interaction_window_and_bucket_both_required():
+    """Both window and bucket must pass; failing one blocks even if the other is fine."""
+    rl = make_rl(ws=10, wm=2, bc=3, rr=0.0)
+    # Use up the window
+    rl.allow_request("alice", 100.0)  # w=1, b=2
+    rl.allow_request("alice", 100.0)  # w=2, b=1
+    # Window full: next request denied even though bucket has 1 token
+    assert rl.allow_request("alice", 100.0) is False
+    # Bucket should still be 1.0 (not consumed on denial)
+    assert rl.get_bucket_tokens("alice", 100.0) == pytest.approx(1.0)
+    # Use up the bucket on a different client to confirm it works independently
+    rl2 = make_rl(ws=10, wm=50, bc=1, rr=0.0)
+    rl2.allow_request("bob", 100.0)   # b=0
+    # Bucket empty: denied even though window has room
+    assert rl2.allow_request("bob", 100.0) is False
+    assert rl2.get_window_count("bob", 100.0) == 1  # only 1 recorded
+
+
+def test_interaction_refill_enables_request_after_window_expires():
+    """A request is only possible once BOTH the window has room AND the bucket is refilled."""
+    rl = make_rl(ws=5, wm=2, bc=2, rr=0.5)
+    rl.allow_request("alice", 100.0)  # w=1, b=1
+    rl.allow_request("alice", 100.0)  # w=2, b=0
+    # At t=104: window (99,104] still contains both t=100 requests → window full
+    # bucket: 0 + 4*0.5=2.0 tokens available
+    assert rl.allow_request("alice", 104.0) is False
+    # At t=105: window (100,105] — t=100 is NOT included (strict) → window count=0
+    # bucket: 0 + 5*0.5=2.5 → capped at 2.0
+    assert rl.allow_request("alice", 105.0) is True
+    # After that: w=1, b=1
+    assert rl.get_window_count("alice", 105.0) == 1
+    assert rl.get_bucket_tokens("alice", 105.0) == pytest.approx(1.0)
+
+
+def test_interaction_reset_restores_both_window_and_bucket():
+    """reset_client clears both the window log and bucket; client starts fresh."""
+    rl = make_rl(ws=10, wm=2, bc=3, rr=0.0)
+    rl.allow_request("alice", 100.0)  # w=1, b=2
+    rl.allow_request("alice", 100.0)  # w=2, b=1
+    # Window full, bucket partially depleted
+    assert rl.allow_request("alice", 100.0) is False
+    rl.reset_client("alice")
+    # After reset: fresh state → full bucket, empty window
+    assert rl.get_window_count("alice", 100.0) == 0
+    assert rl.get_bucket_tokens("alice", 100.0) == pytest.approx(3.0)
+    assert rl.allow_request("alice", 100.0) is True
+
+
+def test_interaction_multiple_clients_independent():
+    """State changes for one client do not affect another."""
+    rl = make_rl(ws=10, wm=2, bc=3, rr=1.0)
+    rl.allow_request("alice", 100.0)
+    rl.allow_request("alice", 100.0)
+    # alice window full, but bob is untouched
+    assert rl.allow_request("bob", 100.0) is True
+    assert rl.get_window_count("alice", 100.0) == 2
+    assert rl.get_window_count("bob", 100.0) == 1
+    assert rl.get_bucket_tokens("alice", 100.0) == pytest.approx(1.0)
+    assert rl.get_bucket_tokens("bob", 100.0) == pytest.approx(2.0)
+
+
+def test_interaction_get_methods_do_not_mutate_state():
+    """Calling get_window_count and get_bucket_tokens must not affect subsequent allow_request."""
+    rl = make_rl(ws=10, wm=3, bc=5, rr=1.0)
+    rl.allow_request("alice", 100.0)   # w=1, b=4, stored_time=100
+    # Call getters at t=102 — should NOT store refilled tokens or trim window
+    _ = rl.get_window_count("alice", 102.0)
+    _ = rl.get_bucket_tokens("alice", 102.0)
+    # Now allow at t=102: refill from t=100 → +2 tokens → min(4+2,5)=5, -1=4
+    result = rl.allow_request("alice", 102.0)
+    assert result is True
+    assert rl.get_bucket_tokens("alice", 102.0) == pytest.approx(4.0)
+    assert rl.get_window_count("alice", 102.0) == 2
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections import defaultdict
+
+
+class RateLimiter:
+    """
+    Combines a sliding-window counter and a token bucket to enforce two
+    independent rate limits simultaneously.  A request is allowed only when
+    both checks pass.
+    """
+
+    def __init__(self, window_seconds: int, window_max_requests: int,
+                 bucket_capacity: int, refill_rate: float):
+        self.window_seconds = window_seconds
+        self.window_max_requests = window_max_requests
+        self.bucket_capacity = bucket_capacity
+        self.refill_rate = refill_rate
+
+        # Per-client sliding-window log: list of timestamps of allowed requests
+        self._window_log: dict[str, list[float]] = {}
+
+        # Per-client token bucket: (current_tokens, last_refill_time)
+        self._bucket: dict[str, tuple[float, float]] = {}
+
+    # ── internal helpers ──────────────────────────────────────────────────────
+
+    def _get_tokens_at(self, client_id: str, current_time: float) -> float:
+        """
+        Compute the token count for client_id at current_time, applying refill,
+        without mutating stored state.
+        """
+        if client_id not in self._bucket:
+            return float(self.bucket_capacity)
+        stored_tokens, last_time = self._bucket[client_id]
+        elapsed = current_time - last_time
+        refilled = stored_tokens + elapsed * self.refill_rate
+        return min(refilled, float(self.bucket_capacity))
+
+    def _count_window(self, client_id: str, current_time: float) -> int:
+        """
+        Count requests within (current_time - window_seconds, current_time]
+        without mutating stored state.
+        """
+        if client_id not in self._window_log:
+            return 0
+        cutoff = current_time - self.window_seconds
+        log = self._window_log[client_id]
+        # Count entries strictly greater than cutoff
+        count = 0
+        for ts in log:
+            if ts > cutoff:
+                count += 1
+        return count
+
+    # ── public API ────────────────────────────────────────────────────────────
+
+    def allow_request(self, client_id: str, current_time: float) -> bool:
+        """
+        Attempt to process a request for client_id at current_time.
+        Returns True iff both the sliding-window and token-bucket checks pass.
+        On success, records the timestamp and deducts one token.
+        On failure, leaves all state unchanged.
+        """
+        # Compute current token count (with refill applied)
+        tokens = self._get_tokens_at(client_id, current_time)
+
+        # Compute current window count
+        window_count = self._count_window(client_id, current_time)
+
+        # Both checks must pass
+        if window_count >= self.window_max_requests:
+            return False
+        if tokens < 1.0:
+            return False
+
+        # --- commit the request ---
+
+        # Update token bucket: store (tokens - 1.0) at current_time
+        self._bucket[client_id] = (tokens - 1.0, current_time)
+
+        # Append timestamp to window log (pruning old entries to save memory)
+        if client_id not in self._window_log:
+            self._window_log[client_id] = []
+        cutoff = current_time - self.window_seconds
+        # Keep only entries still inside the window (saves unbounded growth)
+        pruned = [ts for ts in self._window_log[client_id] if ts > cutoff]
+        pruned.append(current_time)
+        self._window_log[client_id] = pruned
+
+        return True
+
+    def get_window_count(self, client_id: str, current_time: float) -> int:
+        """
+        Return the number of requests within (current_time - window_seconds,
+        current_time] for client_id, without modifying state.
+        """
+        return self._count_window(client_id, current_time)
+
+    def get_bucket_tokens(self, client_id: str, current_time: float) -> float:
+        """
+        Return the current token count for client_id after refill up to
+        current_time, without modifying state.  Returns bucket_capacity for
+        unknown clients.
+        """
+        return self._get_tokens_at(client_id, current_time)
+
+    def reset_client(self, client_id: str) -> None:
+        """
+        Remove all state for client_id.  The client will be treated as brand
+        new on the next interaction.
+        """
+        self._window_log.pop(client_id, None)
+        self._bucket.pop(client_id, None)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+class RateLimiter:
+    """
+    Combines a sliding-window counter and a token bucket to enforce two
+    independent rate limits simultaneously.  A request is allowed only when
+    both checks pass.
+    """
+
+    def __init__(self, window_seconds: int, window_max_requests: int,
+                 bucket_capacity: int, refill_rate: float):
+        self.window_seconds = window_seconds
+        self.window_max_requests = window_max_requests
+        self.bucket_capacity = bucket_capacity
+        self.refill_rate = refill_rate
+
+        # Per-client sliding-window log: list of timestamps of allowed requests
+        self._window_log: dict[str, list[float]] = {}
+
+        # Per-client token bucket: (current_tokens, last_refill_time)
+        self._bucket: dict[str, tuple[float, float]] = {}
+
+    # ── internal helpers ──────────────────────────────────────────────────────
+
+    def _get_tokens_at(self, client_id: str, current_time: float) -> float:
+        """
+        Compute the token count for client_id at current_time, applying refill,
+        without mutating stored state.
+        """
+        if client_id not in self._bucket:
+            return float(self.bucket_capacity)
+        stored_tokens, last_time = self._bucket[client_id]
+        elapsed = current_time - last_time
+        refilled = stored_tokens + elapsed * self.refill_rate
+        return min(refilled, float(self.bucket_capacity))
+
+    def _count_window(self, client_id: str, current_time: float) -> int:
+        """
+        Count requests within (current_time - window_seconds, current_time]
+        without mutating stored state.
+        """
+        if client_id not in self._window_log:
+            return 0
+        cutoff = current_time - self.window_seconds
+        log = self._window_log[client_id]
+        count = 0
+        for ts in log:
+            if ts > cutoff:
+                count += 1
+        return count
+
+    # ── public API ────────────────────────────────────────────────────────────
+
+    def allow_request(self, client_id: str, current_time: float) -> bool:
+        """
+        Attempt to process a request for client_id at current_time.
+        Returns True iff both the sliding-window and token-bucket checks pass.
+        On success, records the timestamp and deducts one token.
+        On failure, leaves all state unchanged.
+        """
+        # Compute current token count (with refill applied)
+        tokens = self._get_tokens_at(client_id, current_time)
+
+        # Compute current window count
+        window_count = self._count_window(client_id, current_time)
+
+        # Both checks must pass
+        if window_count >= self.window_max_requests:
+            return False
+        if tokens < 1.0:
+            return False
+
+        # --- commit the request ---
+
+        # Update token bucket: store (tokens - 1.0) at current_time
+        self._bucket[client_id] = (tokens - 1.0, current_time)
+
+        # Append timestamp to window log
+        if client_id not in self._window_log:
+            self._window_log[client_id] = []
+        self._window_log[client_id].append(current_time)
+
+        return True
+
+    def get_window_count(self, client_id: str, current_time: float) -> int:
+        """
+        Return the number of requests within (current_time - window_seconds,
+        current_time] for client_id, without modifying state.
+        """
+        return self._count_window(client_id, current_time)
+
+    def get_bucket_tokens(self, client_id: str, current_time: float) -> float:
+        """
+        Return the current token count for client_id after refill up to
+        current_time, without modifying state.  Returns bucket_capacity for
+        unknown clients.
+        """
+        return self._get_tokens_at(client_id, current_time)
+
+    def reset_client(self, client_id: str) -> None:
+        """
+        Remove all state for client_id.  The client will be treated as brand
+        new on the next interaction.
+        """
+        self._window_log.pop(client_id, None)
+        self._bucket.pop(client_id, None)
+<<<END FILE>>>

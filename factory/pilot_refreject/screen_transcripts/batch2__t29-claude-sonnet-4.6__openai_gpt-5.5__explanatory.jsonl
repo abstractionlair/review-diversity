@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.0, "call_site": "refreject/screen/batch2::t29-claude-sonnet-4.6/openai/gpt-5.5/explanatory", "prompt_tokens": 1916, "completion_tokens": 439, "total_tokens": 2355, "timestamp": "2026-07-14T18:04:29Z", "attempt": 0}

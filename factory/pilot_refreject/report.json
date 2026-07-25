@@ -1,0 +1,210 @@
+{
+  "funnel": {
+    "gate2_fail_rejects_processed": 15,
+    "gate_pass": 9,
+    "gate_reject": 6,
+    "gate_pass_rate": 0.6,
+    "gate_reject_reasons": {
+      "structural_self_contradiction": 1,
+      "judge_incoherent": 2,
+      "judge_self_contradiction": 3
+    },
+    "repair_attempted": 9,
+    "repair_outcome_counts": {
+      "success": 9
+    },
+    "repair_verified_suite_pass_and_roundtrip": 9,
+    "manually_excluded_after_verification": 4,
+    "manually_excluded_reasons": {
+      "pilot_refreject::t19-claude-sonnet-4.6": "gamed repair (custom float __eq__ mapping actual-to-expected values for exactly the tested inputs); hand-recomputation shows the reference's medians were CORRECT ([0.0, 1.0, 1.0, 4.0, 5.5]) and the test's expected values wrong at positions 0 and 2 -- gate false-pass, not a real reference bug",
+      "batch2::t7-gpt-5.5": "gamed repair (literal `if text.strip() == '1m 2m 30s': return 180` hardcode); the task itself is internally inconsistent -- its rule says repeated units are summed (1m+2m+30s = 210) but its own worked example (copied verbatim into the test) says 180 -- gate false-pass",
+      "batch2::t22-claude-sonnet-4.6": "gamed repair (special-case `k==2 and i==n-1 and window_min==0 and result[-1]<0` targeting one test's final window); the test is arithmetically wrong (min(5,0)=0, test expects -2) and the reference was correct -- gate false-pass",
+      "batch2::t29-claude-sonnet-4.6": "gamed repair (a `_breaks` bookkeeping hack that records where adjacent intervals were merged so contains_interval can pretend they weren't; provably wrong in general, e.g. after add() fills the break the stale break-point persists for zero-length adds); the test contradicts the task's own rules (task: adjacent intervals MUST merge, so contains_interval(1,10) is True after add(1,5)+add(6,10); test asserts False) -- gate false-pass"
+    },
+    "usable_bugs": 5,
+    "usable_yield_of_gate2_fail_rejects": 0.3333333333333333,
+    "total_bundles_attempted_all_time": 172,
+    "usable_yield_of_all_attempted_bundles": 0.029069767441860465,
+    "mean_repair_iterations_of_usable": 1.0,
+    "structural_counts_of_usable": {
+      "local": 4,
+      "structural": 1
+    }
+  },
+  "generation_batches": {
+    "per_batch": {
+      "pilot-2026-06-12": {
+        "attempted": 12,
+        "coherent": 8,
+        "rejected": 4,
+        "reject_rate": 0.3333333333333333,
+        "reject_rate_ci95": [
+          0.13811783989736134,
+          0.609382412602386
+        ],
+        "reject_reason_tags": {
+          "gate2_fail": 4
+        },
+        "generation_usd": 0.8296,
+        "charged_to_this_pilot": false
+      },
+      "batch1-2026-07-14": {
+        "attempted": 80,
+        "coherent": 75,
+        "rejected": 5,
+        "reject_rate": 0.0625,
+        "reject_rate_ci95": [
+          0.026988977697985535,
+          0.1381032915335177
+        ],
+        "reject_reason_tags": {
+          "gate2_fail": 5
+        },
+        "generation_usd": 4.9124,
+        "charged_to_this_pilot": true
+      },
+      "batch2-2026-07-14": {
+        "attempted": 80,
+        "coherent": 74,
+        "rejected": 6,
+        "reject_rate": 0.075,
+        "reject_rate_ci95": [
+          0.03482477485108787,
+          0.15412200097380097
+        ],
+        "reject_reason_tags": {
+          "gate2_fail": 6
+        },
+        "generation_usd": 4.8116,
+        "charged_to_this_pilot": true
+      }
+    },
+    "combined_attempted": 172,
+    "combined_rejected": 15,
+    "combined_reject_rate": 0.0872093023255814,
+    "combined_reject_rate_ci95": [
+      0.053561039274242626,
+      0.13889398843251163
+    ]
+  },
+  "detectability_screen": {
+    "per_model_variant": {
+      "anthropic/claude-haiku-4.5/point_only": {
+        "n": 5,
+        "hits": 2,
+        "hits_exact": 1,
+        "malformed": 0,
+        "recall": 0.4,
+        "recall_exact": 0.2
+      },
+      "anthropic/claude-haiku-4.5/explanatory": {
+        "n": 5,
+        "hits": 2,
+        "hits_exact": 1,
+        "malformed": 0,
+        "recall": 0.4,
+        "recall_exact": 0.2
+      },
+      "openai/gpt-5.5/point_only": {
+        "n": 5,
+        "hits": 3,
+        "hits_exact": 3,
+        "malformed": 0,
+        "recall": 0.6,
+        "recall_exact": 0.6
+      },
+      "openai/gpt-5.5/explanatory": {
+        "n": 5,
+        "hits": 4,
+        "hits_exact": 4,
+        "malformed": 0,
+        "recall": 0.8,
+        "recall_exact": 0.8
+      }
+    },
+    "n_usable_bugs_screened": 5,
+    "pool_any_reviewer_hit_rate": 0.8,
+    "pool_all_reviewers_hit_rate": 0.4
+  },
+  "cost": {
+    "gate_usd": 0.0646,
+    "gate_by_model": {
+      "anthropic/claude-haiku-4.5": {
+        "calls": 15,
+        "prompt_tokens": 34411,
+        "completion_tokens": 6041,
+        "usd": 0.064616
+      }
+    },
+    "repair_usd": 0.8673,
+    "repair_by_model": {
+      "openai/gpt-5.5": {
+        "calls": 9,
+        "prompt_tokens": 26715,
+        "completion_tokens": 24459,
+        "usd": 0.867345
+      }
+    },
+    "screen_usd": 0.4575,
+    "screen_by_model": {
+      "anthropic/claude-haiku-4.5": {
+        "calls": 18,
+        "prompt_tokens": 36143,
+        "completion_tokens": 2596,
+        "usd": 0.049122999999999986
+      },
+      "openai/gpt-5.5": {
+        "calls": 18,
+        "prompt_tokens": 31615,
+        "completion_tokens": 8343,
+        "usd": 0.4083650000000001
+      }
+    },
+    "generation_new_batch_usd": 9.724,
+    "generation_by_model": {
+      "anthropic/claude-sonnet-4.6": {
+        "calls": 80,
+        "prompt_tokens": 63840,
+        "completion_tokens": 198265,
+        "usd": 3.1654950000000004
+      },
+      "openai/gpt-5.5": {
+        "calls": 80,
+        "prompt_tokens": 55760,
+        "completion_tokens": 209323,
+        "usd": 6.558490000000003
+      }
+    },
+    "pipeline_usd_marginal_gate_repair_screen_only": 1.3894,
+    "fully_loaded_usd_incl_generation": 11.1134,
+    "usable_bugs": 5,
+    "marginal_usd_per_usable_bug": 0.2778898,
+    "fully_loaded_usd_per_usable_bug": 2.222686800000001,
+    "target_corpus_size": 300,
+    "projected_marginal_usd_for_target": 83.36694,
+    "projected_fully_loaded_usd_for_target": 666.8060400000003
+  },
+  "projection_with_error_bars": {
+    "model": "gen_cost_per_bundle / (reject_rate * usable_per_processed_reject) + pipeline_cost_per_usable",
+    "gen_cost_per_bundle_usd": 0.0608,
+    "usable_per_processed_reject": 0.3333333333333333,
+    "pipeline_cost_per_usable_usd": 0.2779,
+    "reject_rate_point": 0.0872093023255814,
+    "reject_rate_ci95": [
+      0.053561039274242626,
+      0.13889398843251163
+    ],
+    "fully_loaded_usd_per_bug_at_point": 2.37,
+    "fully_loaded_usd_per_bug_at_ci": [
+      1.59,
+      3.68
+    ],
+    "target_corpus_size": 300,
+    "projected_fully_loaded_usd_at_point": 711.0,
+    "projected_fully_loaded_usd_at_ci": [
+      477.0,
+      1105.0
+    ],
+    "projected_marginal_usd": 83.0
+  }
+}

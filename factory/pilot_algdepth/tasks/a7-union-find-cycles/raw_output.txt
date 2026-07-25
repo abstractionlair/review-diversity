@@ -1,0 +1,357 @@
+<<<FILE: task.md>>>
+# Task: Dynamic cycle-avoiding undirected graph
+
+Implement a small class named `DynamicGraph` in `solution.py`.
+
+```python
+class DynamicGraph:
+    def __init__(self, n: int):
+        ...
+
+    def add_edge(self, u: int, v: int) -> bool:
+        ...
+
+    def connected(self, u: int, v: int) -> bool:
+        ...
+```
+
+## Behavior
+
+`DynamicGraph(n)` creates an undirected graph with nodes numbered `0` through `n - 1` and no edges.
+
+The graph must remain acyclic: every accepted edge is added only if it connects two currently disconnected components.
+
+### `add_edge(self, u: int, v: int) -> bool`
+
+Attempts to add the undirected edge `(u, v)`.
+
+- If `u` and `v` are already connected, the edge would create a cycle, so:
+  - do **not** add the edge
+  - return `False`
+- If `u` and `v` are not connected:
+  - add the edge
+  - return `True`
+- A self-loop `add_edge(u, u)` always returns `False` for a valid node `u`, because a node is trivially connected to itself.
+- Re-adding an edge that was already accepted earlier returns `False`.
+- Adding a non-direct edge that closes a longer cycle also returns `False`.
+
+### `connected(self, u: int, v: int) -> bool`
+
+Returns whether `u` and `v` are currently in the same connected component.
+
+- `connected(u, u)` returns `True` for any valid node `u`.
+- Nodes in different components return `False` until accepted `add_edge` calls join those components.
+
+## Input validation
+
+- `n` must be an `int`, must not be a `bool`, and must be non-negative.
+  - Otherwise, `__init__` must raise `ValueError`.
+- Endpoint arguments `u` and `v` must be `int`, must not be `bool`, and must satisfy `0 <= value < n`.
+  - Otherwise, `add_edge` and `connected` must raise `IndexError`.
+
+## Complexity requirement
+
+Each `add_edge` and `connected` call must run in near-constant amortized time: `O(alpha(n))` using a disjoint-set / union-find data structure with path compression and union by rank or size.
+
+Do **not** perform a fresh BFS or DFS reachability search for each operation.
+
+## Performance test scale
+
+The test suite includes a deterministic performance test with:
+
+- `n = 4000`
+- exactly `8000` calls to `add_edge`
+- first, 2000 disjoint pair edges
+- then, 1999 bridge edges forming a spanning tree
+- then, 4001 repeated cycle-closing attempts between the endpoints of that tree
+
+The expected number of successful `add_edge` calls is `3999`.
+
+A correct union-find implementation should finish this operation sequence well under the required threshold. The test asserts the sequence completes in under `2.0` seconds.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import time
+
+import pytest
+
+from solution import DynamicGraph
+
+
+def test_initial_connectivity_and_empty_graph():
+    graph = DynamicGraph(4)
+
+    assert graph.connected(0, 0) is True
+    assert graph.connected(3, 3) is True
+    assert graph.connected(0, 1) is False
+    assert graph.connected(1, 2) is False
+    assert graph.connected(0, 3) is False
+
+
+def test_self_loop_is_rejected_and_not_added():
+    graph = DynamicGraph(3)
+
+    assert graph.add_edge(1, 1) is False
+    assert graph.connected(1, 1) is True
+    assert graph.connected(1, 0) is False
+    assert graph.connected(1, 2) is False
+
+    assert graph.add_edge(1, 2) is True
+    assert graph.connected(1, 2) is True
+
+
+def test_add_edge_connects_components_and_is_idempotent():
+    graph = DynamicGraph(3)
+
+    assert graph.add_edge(0, 1) is True
+    assert graph.connected(0, 1) is True
+    assert graph.connected(1, 0) is True
+
+    assert graph.add_edge(0, 1) is False
+    assert graph.add_edge(1, 0) is False
+    assert graph.connected(0, 2) is False
+
+
+def test_longer_cycle_closing_edge_is_rejected():
+    graph = DynamicGraph(5)
+
+    assert graph.add_edge(0, 1) is True
+    assert graph.add_edge(1, 2) is True
+    assert graph.add_edge(2, 3) is True
+
+    assert graph.connected(0, 3) is True
+    assert graph.add_edge(3, 0) is False
+    assert graph.add_edge(0, 2) is False
+
+    assert graph.connected(4, 0) is False
+    assert graph.add_edge(3, 4) is True
+    assert graph.connected(0, 4) is True
+
+
+def test_components_remain_disconnected_until_joined():
+    graph = DynamicGraph(6)
+
+    assert graph.add_edge(0, 1) is True
+    assert graph.add_edge(2, 3) is True
+    assert graph.add_edge(4, 5) is True
+
+    assert graph.connected(0, 2) is False
+    assert graph.connected(1, 3) is False
+    assert graph.connected(0, 5) is False
+
+    assert graph.add_edge(1, 2) is True
+    assert graph.connected(0, 3) is True
+    assert graph.connected(0, 5) is False
+
+    assert graph.add_edge(3, 4) is True
+    assert graph.connected(0, 5) is True
+
+
+def test_spanning_tree_edges_all_succeed_without_cycles():
+    n = 12
+    graph = DynamicGraph(n)
+
+    successes = 0
+    for node in range(1, n):
+        if graph.add_edge(node - 1, node):
+            successes += 1
+
+    assert successes == n - 1
+    assert graph.connected(0, n - 1) is True
+    assert graph.add_edge(0, n - 1) is False
+    assert graph.add_edge(5, 10) is False
+
+
+def test_rejected_cycle_does_not_prevent_later_valid_edge():
+    graph = DynamicGraph(7)
+
+    assert graph.add_edge(0, 1) is True
+    assert graph.add_edge(1, 2) is True
+    assert graph.add_edge(2, 0) is False
+
+    assert graph.connected(0, 3) is False
+    assert graph.add_edge(2, 3) is True
+    assert graph.connected(0, 3) is True
+
+    assert graph.connected(4, 6) is False
+    assert graph.add_edge(4, 5) is True
+    assert graph.add_edge(5, 6) is True
+    assert graph.add_edge(3, 4) is True
+    assert graph.connected(0, 6) is True
+
+
+def test_zero_node_graph_and_invalid_constructor_values():
+    graph = DynamicGraph(0)
+
+    with pytest.raises(IndexError):
+        graph.connected(0, 0)
+    with pytest.raises(IndexError):
+        graph.add_edge(0, 0)
+
+    with pytest.raises(ValueError):
+        DynamicGraph(-1)
+    with pytest.raises(ValueError):
+        DynamicGraph(2.5)
+    with pytest.raises(ValueError):
+        DynamicGraph(True)
+
+
+def test_invalid_endpoint_indices_raise_index_error():
+    graph = DynamicGraph(3)
+
+    invalid_calls = [
+        (graph.connected, -1, 0),
+        (graph.connected, 0, -1),
+        (graph.connected, 3, 0),
+        (graph.connected, 0, 3),
+        (graph.connected, "0", 1),
+        (graph.connected, 0, False),
+        (graph.add_edge, -1, 0),
+        (graph.add_edge, 0, -1),
+        (graph.add_edge, 3, 0),
+        (graph.add_edge, 0, 3),
+        (graph.add_edge, "0", 1),
+        (graph.add_edge, 0, False),
+    ]
+
+    for method, u, v in invalid_calls:
+        with pytest.raises(IndexError):
+            method(u, v)
+
+
+def test_performance_adversarial_add_edge_sequence():
+    n = 4000
+    target_calls = 8000
+    graph = DynamicGraph(n)
+
+    edges = []
+
+    for i in range(0, n, 2):
+        edges.append((i, i + 1))
+
+    for i in range((n // 2) - 1):
+        edges.append((2 * i + 1, 2 * i + 2))
+
+    while len(edges) < target_calls:
+        edges.append((0, n - 1))
+
+    assert len(edges) == target_calls
+
+    start = time.perf_counter()
+    true_count = sum(1 for u, v in edges if graph.add_edge(u, v))
+    elapsed = time.perf_counter() - start
+
+    assert true_count == n - 1
+    assert graph.connected(0, n - 1) is True
+    assert elapsed < 2.0
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+class DynamicGraph:
+    def __init__(self, n: int):
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+            raise ValueError("n must be a non-negative integer")
+
+        self._parent = list(range(n))
+        self._size = [1] * n
+
+    def _check_node(self, node: int) -> None:
+        if (
+            not isinstance(node, int)
+            or isinstance(node, bool)
+            or node < 0
+            or node >= len(self._parent)
+        ):
+            raise IndexError("node index out of range")
+
+    def _find(self, node: int) -> int:
+        parent = self._parent
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def add_edge(self, u: int, v: int) -> bool:
+        self._check_node(u)
+        self._check_node(v)
+
+        if u == v:
+            return False
+
+        root_u = self._find(u)
+        root_v = self._find(v)
+
+        if root_u == root_v:
+            return False
+
+        if self._size[root_u] < self._size[root_v]:
+            root_u, root_v = root_v, root_u
+
+        self._parent[root_v] = root_u
+        self._size[root_u] += self._size[root_v]
+        return True
+
+    def connected(self, u: int, v: int) -> bool:
+        self._check_node(u)
+        self._check_node(v)
+        return self._find(u) == self._find(v)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+from collections import deque
+
+
+class DynamicGraph:
+    def __init__(self, n: int):
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+            raise ValueError("n must be a non-negative integer")
+
+        self._n = n
+        self._adjacent = [[] for _ in range(n)]
+
+    def _check_node(self, node: int) -> None:
+        if (
+            not isinstance(node, int)
+            or isinstance(node, bool)
+            or node < 0
+            or node >= self._n
+        ):
+            raise IndexError("node index out of range")
+
+    def _reaches(self, source: int, target: int) -> bool:
+        if source == target:
+            return True
+
+        seen = {source}
+        queue = deque([source])
+
+        while queue:
+            current = queue.popleft()
+            for neighbor in self._adjacent[current]:
+                if neighbor == target:
+                    return True
+                if neighbor not in seen:
+                    seen.add(neighbor)
+                    queue.append(neighbor)
+
+        return False
+
+    def add_edge(self, u: int, v: int) -> bool:
+        self._check_node(u)
+        self._check_node(v)
+
+        if u == v:
+            return False
+
+        if self._reaches(u, v):
+            return False
+
+        self._adjacent[u].append(v)
+        self._adjacent[v].append(u)
+        return True
+
+    def connected(self, u: int, v: int) -> bool:
+        self._check_node(u)
+        self._check_node(v)
+        return self._reaches(u, v)
+<<<END FILE>>>

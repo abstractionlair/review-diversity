@@ -1,0 +1,11 @@
+{
+  "task_id": "a1-palindrome",
+  "category": "string",
+  "generator_model": "openai/gpt-5.5",
+  "temperature": 0.6,
+  "generated_at": "2026-07-14T18:35:49Z",
+  "gate": "pass",
+  "variant": "algdepth-v0",
+  "isolated": true,
+  "allow_unisolated": false
+}

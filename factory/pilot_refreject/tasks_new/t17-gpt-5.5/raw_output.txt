@@ -1,0 +1,276 @@
+<<<FILE: task.md>>>
+# Task: Topological batching of dependency graphs
+
+Implement the following function in `solution.py`:
+
+```python
+def topological_batches(dependencies: dict[str, object]) -> list[list[str]]:
+    ...
+```
+
+## Purpose
+
+Given a dependency graph, return a deterministic sequence of execution batches. Each batch contains all tasks that can be run at the same time because all of their prerequisites have already appeared in earlier batches.
+
+The input `dependencies` maps a task name to an iterable of prerequisite task names.
+
+For example:
+
+```python
+topological_batches({
+    "deploy": ["build", "test"],
+    "build": ["checkout"],
+    "test": ["checkout"],
+})
+```
+
+should return:
+
+```python
+[["checkout"], ["build", "test"], ["deploy"]]
+```
+
+## Behavioral requirements
+
+1. The function must return a `list[list[str]]`.
+
+2. Each inner list is one execution batch.
+
+3. A task may run in a batch only if all of its prerequisites appear in earlier batches.
+
+4. Each batch must contain every task that is available at that point. Do not split simultaneously available tasks across multiple batches.
+
+5. Task names inside each batch must be sorted lexicographically.
+
+6. The result must include every task that appears either:
+   - as a key in `dependencies`, or
+   - as a prerequisite of another task.
+
+7. A prerequisite does not need to appear as a key in `dependencies`; it is still included as a task with no prerequisites unless otherwise specified.
+
+8. Duplicate prerequisite names for the same task must be ignored.
+
+9. If `dependencies` is empty, return an empty list.
+
+10. The function must not mutate the input dictionary or the prerequisite iterables stored in it.
+
+11. If the graph contains a cycle, raise `ValueError`.
+
+12. A self-dependency, such as `{"a": ["a"]}`, is considered a cycle and must raise `ValueError`.
+
+## Invalid input behavior
+
+Raise `TypeError` if any of the following are true:
+
+1. `dependencies` is not a `dict`.
+
+2. Any task name is not a `str`.
+
+3. Any prerequisite name is not a `str`.
+
+4. Any prerequisite collection is not iterable.
+
+5. Any prerequisite collection is a `str` or `bytes` object. Even though strings are iterable in Python, they must not be treated as collections of task names.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import topological_batches
+
+
+def test_empty_dependency_graph_returns_empty_list():
+    assert topological_batches({}) == []
+
+
+def test_independent_tasks_are_in_single_sorted_batch():
+    dependencies = {"beta": [], "alpha": [], "gamma": []}
+    assert topological_batches(dependencies) == [["alpha", "beta", "gamma"]]
+
+
+def test_linear_dependencies_create_one_item_batches():
+    dependencies = {
+        "deploy": ["package"],
+        "package": ["build"],
+        "build": ["checkout"],
+    }
+    assert topological_batches(dependencies) == [
+        ["checkout"],
+        ["build"],
+        ["package"],
+        ["deploy"],
+    ]
+
+
+def test_branching_dependencies_are_grouped_and_sorted():
+    dependencies = {
+        "deploy": ["build", "test"],
+        "test": ["checkout"],
+        "build": ["checkout"],
+    }
+    assert topological_batches(dependencies) == [
+        ["checkout"],
+        ["build", "test"],
+        ["deploy"],
+    ]
+
+
+def test_prerequisites_that_are_not_keys_are_included():
+    dependencies = {
+        "compile": ["checkout"],
+        "lint": ["checkout"],
+    }
+    assert topological_batches(dependencies) == [
+        ["checkout"],
+        ["compile", "lint"],
+    ]
+
+
+def test_duplicate_prerequisites_are_ignored():
+    dependencies = {
+        "b": ["a", "a", "a"],
+        "c": ["a"],
+    }
+    assert topological_batches(dependencies) == [
+        ["a"],
+        ["b", "c"],
+    ]
+
+
+def test_all_available_tasks_are_in_same_batch():
+    dependencies = {
+        "c": ["a"],
+        "d": ["b"],
+        "a": [],
+        "b": [],
+    }
+    assert topological_batches(dependencies) == [
+        ["a", "b"],
+        ["c", "d"],
+    ]
+
+
+def test_input_is_not_mutated():
+    prereqs = ["a", "a"]
+    dependencies = {"b": prereqs}
+    original = {"b": list(prereqs)}
+
+    result = topological_batches(dependencies)
+
+    assert result == [["a"], ["b"]]
+    assert dependencies == original
+    assert prereqs == ["a", "a"]
+
+
+def test_cycle_raises_value_error():
+    dependencies = {
+        "a": ["c"],
+        "b": ["a"],
+        "c": ["b"],
+    }
+    with pytest.raises(ValueError):
+        topological_batches(dependencies)
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        topological_batches({"a": ["a"]})
+
+
+def test_non_dict_input_raises_type_error():
+    with pytest.raises(TypeError):
+        topological_batches([("a", [])])
+
+
+def test_string_prerequisite_collection_raises_type_error():
+    with pytest.raises(TypeError):
+        topological_batches({"a": "bc"})
+
+
+def test_non_iterable_prerequisite_collection_raises_type_error():
+    with pytest.raises(TypeError):
+        topological_batches({"a": None})
+
+
+@pytest.mark.parametrize(
+    "dependencies",
+    [
+        {1: []},
+        {"a": [1]},
+    ],
+)
+def test_non_string_task_or_prerequisite_names_raise_type_error(dependencies):
+    with pytest.raises(TypeError):
+        topological_batches(dependencies)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def topological_batches(dependencies: dict[str, object]) -> list[list[str]]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    prerequisite_map = {}
+    all_tasks = set()
+
+    for task, prerequisites in dependencies.items():
+        if not isinstance(task, str):
+            raise TypeError("task names must be strings")
+
+        if isinstance(prerequisites, (str, bytes)):
+            raise TypeError("prerequisite collection must not be a string or bytes")
+
+        try:
+            iterator = iter(prerequisites)
+        except TypeError as exc:
+            raise TypeError("prerequisite collection must be iterable") from exc
+
+        all_tasks.add(task)
+        unique_prerequisites = set()
+
+        for prerequisite in iterator:
+            if not isinstance(prerequisite, str):
+                raise TypeError("prerequisite names must be strings")
+            unique_prerequisites.add(prerequisite)
+            all_tasks.add(prerequisite)
+
+        prerequisite_map[task] = unique_prerequisites
+
+    for task in all_tasks:
+        prerequisite_map.setdefault(task, set())
+
+    dependents = {task: set() for task in all_tasks}
+    remaining_prerequisites = {}
+
+    for task, prerequisites in prerequisite_map.items():
+        remaining_prerequisites[task] = set(prerequisites)
+        for prerequisite in prerequisites:
+            dependents[prerequisite].add(task)
+
+    processed = set()
+    available = sorted(
+        task for task in all_tasks if not remaining_prerequisites[task]
+    )
+    batches = []
+
+    while available:
+        batch = available
+        batches.append(batch)
+
+        for task in batch:
+            processed.add(task)
+
+        for task in batch:
+            for dependent in dependents[task]:
+                remaining_prerequisites[dependent].discard(task)
+
+        available = sorted(
+            task
+            for task in all_tasks
+            if task not in processed and not remaining_prerequisites[task]
+        )
+
+    if len(processed) != len(all_tasks):
+        raise ValueError("cycle detected")
+
+    return batches
+<<<END FILE>>>

@@ -1,0 +1,188 @@
+<<<FILE: task.md>>>
+# Task: Deterministic build order resolver
+
+Implement the following function in Python:
+
+```python
+def resolve_build_order(dependencies: dict[str, list[str]]) -> list[str]:
+    ...
+```
+
+The function computes an order in which named tasks can be built or executed, given their prerequisites.
+
+Each key in `dependencies` is a task name. The corresponding value is a list of prerequisite task names that must appear earlier in the returned order.
+
+For example:
+
+```python
+resolve_build_order({"app": ["lib"], "lib": ["core"], "core": []})
+```
+
+must return:
+
+```python
+["core", "lib", "app"]
+```
+
+## Behavioral requirements
+
+- Return a `list[str]` containing every task exactly once.
+- A task may appear only as a prerequisite and not as a key in `dependencies`; such tasks must still be included in the result.
+- For every task, all of its prerequisites must appear before it in the returned list.
+- If more than one task is available to build at the same time, choose the lexicographically smallest task name first. This tie-breaking rule applies repeatedly throughout the algorithm, not only to the initially available tasks.
+- Duplicate prerequisite names in a task's prerequisite list must be treated as a single prerequisite.
+  - For example, `{"app": ["lib", "lib"]}` should behave the same as `{"app": ["lib"]}`.
+- An empty dependency mapping must return an empty list.
+- The input dictionary and its contained prerequisite lists must not be mutated.
+- If the dependency graph contains a cycle, raise `ValueError`.
+  - A self-dependency such as `{"a": ["a"]}` is also a cycle and must raise `ValueError`.
+- Invalid inputs must raise `TypeError`:
+  - `dependencies` must be a `dict`.
+  - Every task name key must be a `str`.
+  - Every prerequisite list must be a `list`.
+  - Every prerequisite name inside those lists must be a `str`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import resolve_build_order
+
+
+def test_empty_dependencies_returns_empty_list():
+    assert resolve_build_order({}) == []
+
+
+def test_simple_chain_orders_prerequisites_before_dependents():
+    dependencies = {"app": ["lib"], "lib": ["core"], "core": []}
+    assert resolve_build_order(dependencies) == ["core", "lib", "app"]
+
+
+def test_prerequisite_only_node_is_included():
+    dependencies = {"app": ["lib"]}
+    assert resolve_build_order(dependencies) == ["lib", "app"]
+
+
+def test_initial_independent_tasks_use_lexicographic_order():
+    dependencies = {"b": [], "a": [], "c": []}
+    assert resolve_build_order(dependencies) == ["a", "b", "c"]
+
+
+def test_newly_available_tasks_use_lexicographic_order():
+    dependencies = {
+        "d": ["b", "c"],
+        "b": ["a"],
+        "c": ["a"],
+        "a": [],
+    }
+    assert resolve_build_order(dependencies) == ["a", "b", "c", "d"]
+
+
+def test_shared_prerequisite_and_later_tie_breaking():
+    dependencies = {
+        "app": ["lib", "config"],
+        "tool": ["lib"],
+        "lib": [],
+        "config": [],
+    }
+    assert resolve_build_order(dependencies) == ["config", "lib", "app", "tool"]
+
+
+def test_duplicate_prerequisites_are_treated_as_one():
+    dependencies = {"app": ["lib", "lib"], "lib": []}
+    assert resolve_build_order(dependencies) == ["lib", "app"]
+
+
+def test_input_is_not_mutated():
+    dependencies = {"b": ["a"], "c": ["a"]}
+    original = {key: list(value) for key, value in dependencies.items()}
+
+    resolve_build_order(dependencies)
+
+    assert dependencies == original
+
+
+def test_cycle_raises_value_error():
+    dependencies = {"a": ["b"], "b": ["a"]}
+    with pytest.raises(ValueError):
+        resolve_build_order(dependencies)
+
+
+def test_self_dependency_raises_value_error():
+    dependencies = {"a": ["a"]}
+    with pytest.raises(ValueError):
+        resolve_build_order(dependencies)
+
+
+def test_non_dict_input_raises_type_error():
+    with pytest.raises(TypeError):
+        resolve_build_order([("a", [])])
+
+
+def test_non_list_prerequisites_raise_type_error():
+    with pytest.raises(TypeError):
+        resolve_build_order({"a": ("b",)})
+
+
+@pytest.mark.parametrize(
+    "dependencies",
+    [
+        {1: []},
+        {"a": [1]},
+    ],
+)
+def test_non_string_task_names_raise_type_error(dependencies):
+    with pytest.raises(TypeError):
+        resolve_build_order(dependencies)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def resolve_build_order(dependencies: dict[str, list[str]]) -> list[str]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    prerequisites_by_task = {}
+
+    for task, prerequisites in dependencies.items():
+        if not isinstance(task, str):
+            raise TypeError("task names must be strings")
+        if not isinstance(prerequisites, list):
+            raise TypeError("prerequisites must be lists")
+
+        prerequisites_by_task.setdefault(task, set())
+
+        for prerequisite in prerequisites:
+            if not isinstance(prerequisite, str):
+                raise TypeError("prerequisite names must be strings")
+            prerequisites_by_task[task].add(prerequisite)
+            prerequisites_by_task.setdefault(prerequisite, set())
+
+    dependents_by_task = {task: set() for task in prerequisites_by_task}
+    indegree_by_task = {}
+
+    for task, prerequisites in prerequisites_by_task.items():
+        indegree_by_task[task] = len(prerequisites)
+        for prerequisite in prerequisites:
+            dependents_by_task[prerequisite].add(task)
+
+    ready = sorted(
+        task for task, indegree in indegree_by_task.items() if indegree == 0
+    )
+    result = []
+
+    while ready:
+        task = ready.pop(0)
+        result.append(task)
+
+        for dependent in dependents_by_task[task]:
+            indegree_by_task[dependent] -= 1
+            if indegree_by_task[dependent] == 0:
+                ready.append(dependent)
+
+        ready.sort()
+
+    if len(result) != len(prerequisites_by_task):
+        raise ValueError("dependency graph contains a cycle")
+
+    return result
+<<<END FILE>>>

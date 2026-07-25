@@ -1,0 +1,176 @@
+<<<FILE: task.md>>>
+# Task: Sliding Window Minimum
+
+Implement a function `sliding_window_minimum` that computes the minimum value in every contiguous window of a given size over a list of integers.
+
+## Function Signature
+
+```python
+def sliding_window_minimum(nums: list[int], k: int) -> list[int]:
+```
+
+### Parameters
+- `nums`: A list of integers (may be empty, may contain negative numbers or duplicates).
+- `k`: A positive integer representing the window size.
+
+### Return Value
+Returns a list of integers where the `i`-th element is the minimum of `nums[i : i + k]`.
+
+The result list has length `max(0, len(nums) - k + 1)`.
+
+## Behavioral Requirements
+
+1. **Basic case**: For a normal list and window size `k`, return a list of minimums for each window of size `k`.
+
+2. **Window size equals list length**: When `k == len(nums)`, return a single-element list containing the minimum of the entire list.
+
+3. **Window size of 1**: When `k == 1`, every element is its own window; return a copy of `nums`.
+
+4. **Window size larger than list length**: When `k > len(nums)` and `nums` is non-empty, return an empty list `[]`.
+
+5. **Empty input list**: When `nums` is empty, return an empty list `[]` regardless of `k`.
+
+6. **Negative numbers**: The function must correctly handle lists containing negative integers, including cases where the minimum is negative.
+
+7. **Duplicate values**: The function must correctly handle lists with repeated values, including when the minimum value appears multiple times.
+
+8. **Invalid `k`**: If `k` is less than or equal to 0, raise a `ValueError` with the message `"k must be a positive integer"`.
+
+9. **Single-element list**: When `nums` has exactly one element and `k == 1`, return a list containing that single element.
+
+10. **Monotonically increasing input**: The function must correctly return the first element of each window when the input is strictly increasing.
+
+11. **Monotonically decreasing input**: The function must correctly return the last element of each window when the input is strictly decreasing.
+
+## Example
+
+```python
+sliding_window_minimum([3, 1, 2, 5, 4], 3)
+# => [1, 1, 2]
+
+sliding_window_minimum([5, 3, 1, 2, 4], 2)
+# => [3, 1, 1, 2]
+
+sliding_window_minimum([], 3)
+# => []
+
+sliding_window_minimum([7], 1)
+# => [7]
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import sliding_window_minimum
+
+
+def test_basic_window_of_three():
+    assert sliding_window_minimum([3, 1, 2, 5, 4], 3) == [1, 1, 2]
+
+
+def test_basic_window_of_two():
+    assert sliding_window_minimum([5, 3, 1, 2, 4], 2) == [3, 1, 1, 2]
+
+
+def test_window_equals_list_length():
+    assert sliding_window_minimum([4, 2, 7, 1, 5], 5) == [1]
+
+
+def test_window_size_one():
+    nums = [3, 1, 4, 1, 5, 9, 2, 6]
+    assert sliding_window_minimum(nums, 1) == nums
+
+
+def test_window_larger_than_list():
+    assert sliding_window_minimum([1, 2, 3], 5) == []
+
+
+def test_empty_input():
+    assert sliding_window_minimum([], 3) == []
+
+
+def test_empty_input_k_one():
+    assert sliding_window_minimum([], 1) == []
+
+
+def test_negative_numbers():
+    assert sliding_window_minimum([-3, -1, -4, -1, -5, -9, -2, -6], 3) == [
+        -4, -4, -5, -9, -9, -9
+    ]
+
+
+def test_duplicate_values():
+    assert sliding_window_minimum([2, 2, 2, 2, 2], 3) == [2, 2, 2]
+
+
+def test_single_element_list():
+    assert sliding_window_minimum([7], 1) == [7]
+
+
+def test_invalid_k_zero():
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_minimum([1, 2, 3], 0)
+
+
+def test_invalid_k_negative():
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_minimum([1, 2, 3], -2)
+
+
+def test_monotonically_increasing():
+    # min of each window is always the first element
+    nums = [1, 2, 3, 4, 5]
+    assert sliding_window_minimum(nums, 3) == [1, 2, 3]
+
+
+def test_monotonically_decreasing():
+    # min of each window is always the last element
+    nums = [5, 4, 3, 2, 1]
+    assert sliding_window_minimum(nums, 3) == [3, 2, 1]
+
+
+def test_mixed_negative_and_positive():
+    assert sliding_window_minimum([-1, 3, -2, 5, 0], 2) == [-1, -2, -2, -2]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections import deque
+
+
+def sliding_window_minimum(nums: list[int], k: int) -> list[int]:
+    """
+    Compute the minimum value in every contiguous window of size k.
+
+    Uses a monotonic deque for O(n) time complexity.
+    """
+    if k <= 0:
+        raise ValueError("k must be a positive integer")
+
+    n = len(nums)
+    if n == 0 or k > n:
+        return []
+
+    # Deque stores indices; front always holds the index of the current window minimum.
+    # Indices in the deque are in increasing order, and their corresponding values
+    # are also in non-decreasing order (monotonic increasing deque of values).
+    dq: deque[int] = deque()
+    result: list[int] = []
+
+    for i, val in enumerate(nums):
+        # Remove indices that are outside the current window
+        while dq and dq[0] < i - k + 1:
+            dq.popleft()
+
+        # Remove indices from the back whose values are >= current value,
+        # since they can never be the minimum while val is still in the window.
+        while dq and nums[dq[-1]] >= val:
+            dq.pop()
+
+        dq.append(i)
+
+        # Start recording results once the first full window is complete
+        if i >= k - 1:
+            result.append(nums[dq[0]])
+
+    return result
+<<<END FILE>>>

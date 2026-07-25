@@ -1,0 +1,474 @@
+<<<FILE: task.md>>>
+# Task: Time-Windowed Leaderboard with Score History
+
+## Overview
+
+Implement a `Leaderboard` class that tracks player scores over time, supports score updates, and can compute rankings within a sliding time window. The behaviors interact: ranking depends on score aggregation, which depends on the time-window filtering, which depends on the timestamp tracking maintained during updates.
+
+## Class Signature
+
+```python
+class Leaderboard:
+    def __init__(self, window: int):
+        ...
+```
+
+- `window`: the number of most-recent seconds to consider when computing scores. A score entry at time `t` is included in a query at time `now` if and only if `t >= now - window` (i.e., the window is **inclusive** on both ends).
+
+## Methods
+
+### `record(player: str, score: int, timestamp: int) -> None`
+
+Record a score event for `player` with value `score` at the given `timestamp`.
+
+- A player may have multiple score entries recorded at different (or the same) timestamps.
+- Scores are **additive**: a player's effective score for any query is the **sum** of all their individual score entries that fall within the time window.
+- `timestamp` values are non-negative integers (seconds). They may arrive **out of order** across different players, but for a single player, you may assume timestamps are non-decreasing.
+- `score` is a positive integer.
+
+### `top(k: int, timestamp: int) -> list[str]`
+
+Return the names of the top-`k` players by their windowed score at the given `timestamp`, as a **list sorted in descending order of score**.
+
+- Only score entries `e` where `e.timestamp >= timestamp - window` are included.
+- If two players are tied in windowed score, **the player whose most-recent score entry (among entries within the window) has the earlier timestamp ranks higher** (i.e., the player who reached that score "first" wins the tie). If their most-recent in-window entry timestamps are also equal, break ties **alphabetically by player name (ascending)**.
+- If there are fewer than `k` players with any score entries in the window, return all such players (fewer than `k`).
+- Returns an empty list if no players have entries in the window.
+
+### `remove_player(player: str) -> None`
+
+Remove all score history for `player`. After this call, the player has no entries and will not appear in any future `top()` results until `record()` is called again.
+
+- If `player` does not exist, this is a no-op.
+
+### `player_score(player: str, timestamp: int) -> int`
+
+Return the windowed score for `player` at the given `timestamp` (sum of all their entries within the window).
+
+- Returns `0` if the player does not exist or has no entries within the window.
+
+## Behavioral Details and Edge Cases
+
+1. **Additive scores**: Multiple `record()` calls for the same player accumulate. `player_score("alice", t)` after two records of 10 and 20 (both in-window) returns 30.
+
+2. **Window boundary**: An entry at timestamp `t` is included at query time `now` iff `t >= now - window`. Both endpoints are inclusive.
+
+3. **Out-of-window entries**: Entries older than `now - window` are excluded from both `top()` and `player_score()`.
+
+4. **Tie-breaking in `top()`**:
+   - Primary: higher windowed score wins.
+   - Secondary: earlier most-recent in-window entry timestamp wins (lower timestamp = better rank).
+   - Tertiary: alphabetically earlier name wins (e.g., "alice" beats "bob").
+
+5. **`remove_player()`** clears all history. After removal, `player_score()` returns 0 and `top()` excludes them.
+
+6. **Players with zero in-window score** (all entries out of window) do not appear in `top()`.
+
+7. **`k` larger than number of eligible players**: return all eligible players (fewer than `k` results).
+
+8. **Same timestamp, multiple players**: tie-breaking by name applies.
+
+9. **`record()` called after `remove_player()`**: the player re-enters with only the new entry.
+
+10. **Interaction**: `top()` correctness depends on correct windowed aggregation AND correct tie-breaking, both of which depend on the timestamp records maintained by `record()`.
+
+## Example
+
+```python
+lb = Leaderboard(window=10)
+lb.record("alice", 30, timestamp=5)
+lb.record("bob", 30, timestamp=3)
+lb.record("alice", 10, timestamp=8)
+
+# At timestamp=10, window=[0,10], all entries included
+# alice: 30+10=40, most-recent in-window=8
+# bob: 30, most-recent in-window=3
+lb.top(2, timestamp=10)  # ["alice", "bob"]
+
+# At timestamp=15, window=[5,15]
+# alice: 30+10=40 (both in window: 5>=5, 8>=5)
+# bob: 30 (entry at 3, which is < 5, excluded)  -> bob score = 0
+lb.top(2, timestamp=15)  # ["alice"]
+
+lb.record("bob", 40, timestamp=12)
+# At timestamp=15, window=[5,15]
+# alice: 40, most-recent in-window=8
+# bob: 40, most-recent in-window=12
+# Tied at 40; alice's most-recent in-window ts=8 < bob's 12, so alice wins
+lb.top(2, timestamp=15)  # ["alice", "bob"]
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import Leaderboard
+
+
+# ── basic single-player behaviour ────────────────────────────────────────────
+
+def test_single_player_score():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 20, timestamp=5)
+    assert lb.player_score("alice", timestamp=10) == 20
+
+
+def test_additive_scores_same_player():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 10, timestamp=3)
+    lb.record("alice", 20, timestamp=7)
+    assert lb.player_score("alice", timestamp=10) == 30
+
+
+def test_out_of_window_entry_excluded():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 50, timestamp=1)
+    lb.record("alice", 5, timestamp=15)
+    # at timestamp=15, window=[5,15]; entry at t=1 excluded
+    assert lb.player_score("alice", timestamp=15) == 5
+
+
+def test_window_boundary_inclusive():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 7, timestamp=5)
+    lb.record("alice", 3, timestamp=15)
+    # at timestamp=15, window=[5,15]; t=5 is exactly on boundary → included
+    assert lb.player_score("alice", timestamp=15) == 10
+
+
+def test_nonexistent_player_score_zero():
+    lb = Leaderboard(window=10)
+    assert lb.player_score("ghost", timestamp=100) == 0
+
+
+# ── remove_player ─────────────────────────────────────────────────────────────
+
+def test_remove_player_clears_history():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 100, timestamp=5)
+    lb.remove_player("alice")
+    assert lb.player_score("alice", timestamp=10) == 0
+
+
+def test_remove_nonexistent_is_noop():
+    lb = Leaderboard(window=10)
+    lb.remove_player("ghost")  # must not raise
+
+
+def test_remove_then_rerecord():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 100, timestamp=1)
+    lb.remove_player("alice")
+    lb.record("alice", 25, timestamp=20)
+    assert lb.player_score("alice", timestamp=25) == 25
+
+
+# ── top() basic ───────────────────────────────────────────────────────────────
+
+def test_top_basic_ordering():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 30, timestamp=5)
+    lb.record("bob", 50, timestamp=5)
+    lb.record("carol", 20, timestamp=5)
+    result = lb.top(3, timestamp=10)
+    assert result == ["bob", "alice", "carol"]
+
+
+def test_top_k_larger_than_players():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 10, timestamp=5)
+    lb.record("bob", 20, timestamp=5)
+    result = lb.top(10, timestamp=10)
+    assert len(result) == 2
+    assert result[0] == "bob"
+
+
+def test_top_excludes_out_of_window_players():
+    lb = Leaderboard(window=10)
+    lb.record("alice", 100, timestamp=1)
+    lb.record("bob", 5, timestamp=15)
+    # at timestamp=15, window=[5,15]; alice's entry at t=1 is out of window
+    result = lb.top(5, timestamp=15)
+    assert result == ["bob"]
+
+
+# ── interaction tests (depend on MULTIPLE interacting behaviours) ─────────────
+
+def test_interaction_tiebreak_by_recent_timestamp():
+    """
+    Two players with equal windowed scores; the one whose most-recent
+    in-window entry has the EARLIER timestamp wins.
+    Requires: correct windowed aggregation AND correct tie-breaking logic.
+    """
+    lb = Leaderboard(window=20)
+    lb.record("alice", 40, timestamp=5)   # most-recent in-window ts=5
+    lb.record("bob",   40, timestamp=10)  # most-recent in-window ts=10
+    # alice's most-recent in-window ts (5) < bob's (10) → alice ranks first
+    result = lb.top(2, timestamp=20)
+    assert result == ["alice", "bob"]
+
+
+def test_interaction_tiebreak_alphabetical():
+    """
+    Equal windowed scores AND equal most-recent in-window timestamps →
+    alphabetical tiebreak.
+    Requires: windowed aggregation + timestamp tie-break + name tie-break.
+    """
+    lb = Leaderboard(window=10)
+    lb.record("zara", 50, timestamp=5)
+    lb.record("alice", 50, timestamp=5)
+    lb.record("mike", 50, timestamp=5)
+    result = lb.top(3, timestamp=10)
+    assert result == ["alice", "mike", "zara"]
+
+
+def test_interaction_partial_window_changes_ranking():
+    """
+    As the query timestamp advances, older entries fall out of the window,
+    changing both scores AND tie-break timestamps, altering the ranking.
+    Requires: correct window filtering interacting with aggregation and
+    tie-breaking.
+    """
+    lb = Leaderboard(window=10)
+    lb.record("alice", 10, timestamp=1)
+    lb.record("alice", 30, timestamp=8)   # alice total at t=15: only t=8 in [5,15] → 30
+    lb.record("bob",   20, timestamp=5)   # bob total at t=15: t=5 in [5,15] → 20
+    lb.record("bob",   15, timestamp=9)   # bob total at t=15: t=9 in [5,15] → 35
+
+    # at timestamp=15, window=[5,15]
+    # alice: entry t=1 excluded, t=8 included → score=30, most-recent=8
+    # bob:   entry t=5 included, t=9 included → score=35, most-recent=9
+    result = lb.top(2, timestamp=15)
+    assert result == ["bob", "alice"]
+
+
+def test_interaction_remove_affects_top():
+    """
+    remove_player() must interact correctly with top(): removed player
+    must not appear even if they had the highest score.
+    Requires: remove_player state interacting with top() aggregation.
+    """
+    lb = Leaderboard(window=10)
+    lb.record("alice", 100, timestamp=5)
+    lb.record("bob",   50, timestamp=5)
+    lb.record("carol", 30, timestamp=5)
+    lb.remove_player("alice")
+    result = lb.top(3, timestamp=10)
+    assert result == ["bob", "carol"]
+    assert "alice" not in result
+
+
+def test_interaction_mixed_window_tiebreak_complex():
+    """
+    Complex scenario: after window shift, one player loses some entries
+    (lowering their score), creating a new tie that must be broken by
+    most-recent in-window timestamp, then alphabetically.
+    Requires: all four behaviours interacting.
+    """
+    lb = Leaderboard(window=10)
+    # At timestamp=20, window=[10,20]
+    lb.record("alice", 20, timestamp=10)  # in window at t=20
+    lb.record("alice", 20, timestamp=5)   # out of window at t=20
+    lb.record("bob",   40, timestamp=12)  # in window at t=20
+    lb.record("carol", 40, timestamp=15)  # in window at t=20
+
+    # alice: only t=10 in window → score=20
+    # bob:   t=12 in window → score=40, most-recent=12
+    # carol: t=15 in window → score=40, most-recent=15
+    # bob and carol tied at 40; bob's most-recent (12) < carol's (15) → bob first
+    result = lb.top(3, timestamp=20)
+    assert result == ["bob", "carol", "alice"]
+
+
+def test_interaction_rerecord_after_remove_ranking():
+    """
+    After removing a player and re-recording, they should re-enter rankings
+    based solely on new entries — old entries must not affect tie-breaking.
+    Requires: remove_player interacting with record and top.
+    """
+    lb = Leaderboard(window=10)
+    lb.record("alice", 100, timestamp=1)   # will be removed
+    lb.record("bob",   50, timestamp=5)
+    lb.remove_player("alice")
+    lb.record("alice", 50, timestamp=8)    # alice re-enters with only this entry
+    # at timestamp=15, window=[5,15]
+    # alice: t=8 in window → score=50, most-recent=8
+    # bob:   t=5 in window → score=50, most-recent=5
+    # tied at 50; bob most-recent (5) < alice most-recent (8) → bob first
+    result = lb.top(2, timestamp=15)
+    assert result == ["bob", "alice"]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections import defaultdict
+
+
+class Leaderboard:
+    """
+    Time-windowed leaderboard.
+
+    Each player accumulates score entries (value, timestamp). Queries
+    specify a 'now' timestamp; only entries with entry.timestamp >= now - window
+    contribute to a player's score.
+    """
+
+    def __init__(self, window: int):
+        self._window = window
+        # player -> list of (timestamp, score) in insertion order
+        self._entries: dict[str, list[tuple[int, int]]] = defaultdict(list)
+
+    # ------------------------------------------------------------------ #
+    # helpers                                                              #
+    # ------------------------------------------------------------------ #
+
+    def _in_window(self, entry_ts: int, query_ts: int) -> bool:
+        return entry_ts >= query_ts - self._window
+
+    def _windowed_entries(self, player: str, query_ts: int) -> list[tuple[int, int]]:
+        """Return all (timestamp, score) entries for player within the window."""
+        return [
+            (ts, sc)
+            for ts, sc in self._entries[player]
+            if self._in_window(ts, query_ts)
+        ]
+
+    def _windowed_score(self, player: str, query_ts: int) -> int:
+        return sum(sc for _, sc in self._windowed_entries(player, query_ts))
+
+    def _most_recent_in_window_ts(self, player: str, query_ts: int) -> int:
+        """
+        Return the largest timestamp among the player's in-window entries.
+        Assumes the player has at least one in-window entry.
+        """
+        return max(ts for ts, _ in self._windowed_entries(player, query_ts))
+
+    # ------------------------------------------------------------------ #
+    # public API                                                           #
+    # ------------------------------------------------------------------ #
+
+    def record(self, player: str, score: int, timestamp: int) -> None:
+        """Append a score entry for player at the given timestamp."""
+        self._entries[player].append((timestamp, score))
+
+    def player_score(self, player: str, timestamp: int) -> int:
+        """Return the sum of in-window scores for player at query timestamp."""
+        if player not in self._entries:
+            return 0
+        return self._windowed_score(player, timestamp)
+
+    def remove_player(self, player: str) -> None:
+        """Delete all history for player (no-op if player unknown)."""
+        if player in self._entries:
+            del self._entries[player]
+
+    def top(self, k: int, timestamp: int) -> list[str]:
+        """
+        Return the top-k players by windowed score, descending.
+
+        Tie-breaking:
+          1. Higher windowed score wins.
+          2. Lower most-recent in-window timestamp wins (reached score first).
+          3. Alphabetically earlier name wins.
+        """
+        # Collect players who have at least one in-window entry
+        eligible = []
+        for player in self._entries:
+            score = self._windowed_score(player, timestamp)
+            if score > 0:
+                recent_ts = self._most_recent_in_window_ts(player, timestamp)
+                eligible.append((player, score, recent_ts))
+
+        # Sort: descending score, ascending recent_ts, ascending name
+        eligible.sort(key=lambda x: (-x[1], x[2], x[0]))
+
+        return [player for player, _, _ in eligible[:k]]
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+from collections import defaultdict
+
+
+class Leaderboard:
+    """
+    Time-windowed leaderboard.
+
+    Each player accumulates score entries (value, timestamp). Queries
+    specify a 'now' timestamp; only entries with entry.timestamp >= now - window
+    contribute to a player's score.
+    """
+
+    def __init__(self, window: int):
+        self._window = window
+        # player -> list of (timestamp, score) in insertion order
+        self._entries: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        # player -> most recently recorded timestamp (across all time)
+        self._latest_ts: dict[str, int] = {}
+
+    def _in_window(self, entry_ts: int, query_ts: int) -> bool:
+        return entry_ts >= query_ts - self._window
+
+    def _windowed_entries(self, player: str, query_ts: int) -> list[tuple[int, int]]:
+        """Return all (timestamp, score) entries for player within the window."""
+        return [
+            (ts, sc)
+            for ts, sc in self._entries[player]
+            if self._in_window(ts, query_ts)
+        ]
+
+    def _windowed_score(self, player: str, query_ts: int) -> int:
+        return sum(sc for _, sc in self._windowed_entries(player, query_ts))
+
+    def _most_recent_in_window_ts(self, player: str, query_ts: int) -> int:
+        """
+        Return the most recent timestamp for a player, used in tie-breaking.
+        The player must have at least one in-window entry.
+        """
+        # Use the cached latest timestamp for this player as a fast path.
+        # If the latest timestamp is in the window, it is the most recent one.
+        latest = self._latest_ts[player]
+        if self._in_window(latest, query_ts):
+            return latest
+        # Otherwise fall back to scanning in-window entries.
+        return max(ts for ts, _ in self._windowed_entries(player, query_ts))
+
+    def record(self, player: str, score: int, timestamp: int) -> None:
+        """Append a score entry for player at the given timestamp."""
+        self._entries[player].append((timestamp, score))
+        # Track the globally latest timestamp seen for this player.
+        if player not in self._latest_ts or timestamp > self._latest_ts[player]:
+            self._latest_ts[player] = timestamp
+
+    def player_score(self, player: str, timestamp: int) -> int:
+        """Return the sum of in-window scores for player at query timestamp."""
+        if player not in self._entries:
+            return 0
+        return self._windowed_score(player, timestamp)
+
+    def remove_player(self, player: str) -> None:
+        """Delete all history for player (no-op if player unknown)."""
+        if player in self._entries:
+            del self._entries[player]
+            # Clean up the latest-timestamp cache as well.
+            if player in self._latest_ts:
+                del self._latest_ts[player]
+
+    def top(self, k: int, timestamp: int) -> list[str]:
+        """
+        Return the top-k players by windowed score, descending.
+
+        Tie-breaking:
+          1. Higher windowed score wins.
+          2. Lower most-recent in-window timestamp wins (reached score first).
+          3. Alphabetically earlier name wins.
+        """
+        eligible = []
+        for player in self._entries:
+            score = self._windowed_score(player, timestamp)
+            if score > 0:
+                recent_ts = self._most_recent_in_window_ts(player, timestamp)
+                eligible.append((player, score, recent_ts))
+
+        # Sort: descending score, ascending recent_ts, ascending name
+        eligible.sort(key=lambda x: (-x[1], x[2], x[0]))
+
+        return [player for player, _, _ in eligible[:k]]
+<<<END FILE>>>

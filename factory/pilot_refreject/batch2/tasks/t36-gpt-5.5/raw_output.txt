@@ -1,0 +1,191 @@
+<<<FILE: task.md>>>
+# Task: Resolve a deterministic build order
+
+Implement a function that computes a valid build order for targets with prerequisites.
+
+## Signature
+
+```python
+from collections.abc import Iterable
+
+def resolve_build_order(dependencies: dict[str, Iterable[str]]) -> list[str]:
+    ...
+```
+
+## Description
+
+`dependencies` maps each target name to an iterable of prerequisite target names. A target may only be built after all of its prerequisites have been built.
+
+Return a list of target names in a valid build order. If more than one target is available to build at the same time, choose the lexicographically smallest target name first, using Python's normal string ordering. This rule applies repeatedly at every step, so the returned order must be the lexicographically smallest valid topological order.
+
+## Behavioral requirements
+
+- An empty dependency mapping must return an empty list.
+- Target names and prerequisite names are strings.
+- A target with no prerequisites may be built immediately.
+- All keys in `dependencies` must appear in the returned list.
+- Prerequisite names that appear only inside prerequisite iterables and not as keys in `dependencies` must still appear in the returned list.
+- Every prerequisite must appear before any target that depends on it.
+- Duplicate prerequisite names for the same target must be treated as a single prerequisite and must not cause duplicate output entries.
+- Prerequisite values may be any iterable of strings, not only lists.
+- If multiple targets are available at the same time, the lexicographically smallest available target must be chosen next.
+- Each target name must appear at most once in the returned list.
+- Cyclic dependency graphs are invalid. If a cycle exists, including a self-dependency such as `{"a": ["a"]}`, raise `ValueError`.
+- Invalid input must raise `TypeError`:
+  - `dependencies` is not a `dict`;
+  - any key is not a string;
+  - any prerequisite collection is not iterable;
+  - any prerequisite collection is itself a `str` or `bytes` object;
+  - any prerequisite name is not a string.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import resolve_build_order
+
+
+def test_empty_mapping_returns_empty_list():
+    assert resolve_build_order({}) == []
+
+
+def test_independent_targets_are_returned_in_lexicographic_order():
+    dependencies = {"beta": [], "alpha": [], "gamma": []}
+    assert resolve_build_order(dependencies) == ["alpha", "beta", "gamma"]
+
+
+def test_prerequisites_come_before_dependents_in_a_chain():
+    dependencies = {
+        "package": ["compile"],
+        "compile": ["generate"],
+        "generate": [],
+    }
+    assert resolve_build_order(dependencies) == ["generate", "compile", "package"]
+
+
+def test_prerequisite_only_nodes_are_included_once():
+    dependencies = {
+        "app": ["lib"],
+        "tests": ["lib"],
+    }
+    assert resolve_build_order(dependencies) == ["lib", "app", "tests"]
+
+
+def test_lexicographic_choice_is_recomputed_after_each_build():
+    dependencies = {
+        "eat": ["cook"],
+        "cook": ["prep", "shop"],
+        "prep": ["shop"],
+        "shop": [],
+        "clean": [],
+    }
+    assert resolve_build_order(dependencies) == ["clean", "shop", "prep", "cook", "eat"]
+
+
+def test_duplicate_prerequisites_are_treated_as_one_dependency():
+    dependencies = {
+        "app": ["lib", "lib", "lib"],
+        "lib": [],
+    }
+    assert resolve_build_order(dependencies) == ["lib", "app"]
+
+
+def test_prerequisite_collections_may_be_non_list_iterables():
+    dependencies = {
+        "deploy": ("build", "test"),
+        "build": (),
+        "test": ("build",),
+    }
+    assert resolve_build_order(dependencies) == ["build", "test", "deploy"]
+
+
+def test_cycle_raises_value_error():
+    dependencies = {
+        "a": ["b"],
+        "b": ["c"],
+        "c": ["a"],
+    }
+    with pytest.raises(ValueError):
+        resolve_build_order(dependencies)
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        resolve_build_order({"a": ["a"]})
+
+
+@pytest.mark.parametrize(
+    "bad_dependencies",
+    [
+        [("a", [])],
+        {1: []},
+        {"a": "b"},
+        {"a": b"b"},
+        {"a": None},
+        {"a": [object()]},
+    ],
+)
+def test_invalid_inputs_raise_type_error(bad_dependencies):
+    with pytest.raises(TypeError):
+        resolve_build_order(bad_dependencies)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections.abc import Iterable as _Iterable
+import heapq as _heapq
+
+__all__ = ["resolve_build_order"]
+
+
+def resolve_build_order(dependencies: dict[str, _Iterable[str]]) -> list[str]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    nodes: set[str] = set()
+    prerequisite_sets: dict[str, set[str]] = {}
+
+    for target, prerequisites in dependencies.items():
+        if not isinstance(target, str):
+            raise TypeError("all targets must be strings")
+
+        if isinstance(prerequisites, (str, bytes)) or not isinstance(prerequisites, _Iterable):
+            raise TypeError("prerequisites must be an iterable of strings")
+
+        nodes.add(target)
+        unique_prerequisites: set[str] = set()
+
+        for prerequisite in prerequisites:
+            if not isinstance(prerequisite, str):
+                raise TypeError("all prerequisites must be strings")
+            unique_prerequisites.add(prerequisite)
+            nodes.add(prerequisite)
+
+        prerequisite_sets[target] = unique_prerequisites
+
+    dependents: dict[str, list[str]] = {node: [] for node in nodes}
+    indegree: dict[str, int] = {node: 0 for node in nodes}
+
+    for target, prerequisites in prerequisite_sets.items():
+        indegree[target] += len(prerequisites)
+        for prerequisite in prerequisites:
+            dependents[prerequisite].append(target)
+
+    available = [node for node, degree in indegree.items() if degree == 0]
+    _heapq.heapify(available)
+
+    order: list[str] = []
+
+    while available:
+        node = _heapq.heappop(available)
+        order.append(node)
+
+        for dependent in dependents[node]:
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                _heapq.heappush(available, dependent)
+
+    if len(order) != len(nodes):
+        raise ValueError("dependency graph contains a cycle")
+
+    return order
+<<<END FILE>>>

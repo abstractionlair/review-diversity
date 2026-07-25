@@ -1,0 +1,124 @@
+<<<FILE: task.md>>>
+# Task: Lexically normalize Unix-style paths
+
+Implement the following function in `solution.py`:
+
+```python
+def normalize_unix_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Description
+
+`normalize_unix_path` must normalize a Unix-style path string using purely lexical rules. It must not inspect the filesystem and must not depend on the current working directory.
+
+A path is made of components separated by the slash character `/`.
+
+## Behavioral requirements
+
+1. If `path` is not a `str`, raise `TypeError`.
+2. Treat one or more consecutive `/` characters as a single separator.
+3. A path is absolute if and only if it begins with `/`.
+4. Components equal to `.` are ignored.
+5. Components equal to `..` are handled as follows:
+   - In an absolute path, `..` removes the previous normal component if one exists; if already at the root, it is ignored.
+   - In a relative path, `..` removes the previous normal component if one exists.
+   - In a relative path, if there is no previous normal component to remove, the `..` component is preserved.
+   - In a relative path, preserved leading `..` components cannot be removed by later `..` components.
+6. Components other than exactly `.` or exactly `..` are normal components, including names such as `...`, `.hidden`, and `a.b`.
+7. The returned path must not contain duplicate separators.
+8. The returned path must not end with `/`, except for the absolute root path `/`.
+9. If an absolute path normalizes to no components, return `/`.
+10. If a relative path normalizes to no components, return `.`.
+11. The empty string is a relative path and therefore normalizes to `.`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_unix_path
+
+
+def test_empty_string_normalizes_to_dot():
+    assert normalize_unix_path("") == "."
+
+
+def test_absolute_root_and_ignored_parent_at_root():
+    assert normalize_unix_path("/.././..//") == "/"
+
+
+def test_multiple_separators_and_trailing_slash_removed():
+    assert normalize_unix_path("///usr//local/bin///") == "/usr/local/bin"
+
+
+def test_dot_components_are_ignored_in_relative_path():
+    assert normalize_unix_path("./a/./b/.") == "a/b"
+
+
+def test_parent_removes_previous_normal_component_absolute():
+    assert normalize_unix_path("/a/b/../c") == "/a/c"
+
+
+def test_parent_removes_previous_normal_component_relative():
+    assert normalize_unix_path("a/b/../../c") == "c"
+
+
+def test_excess_relative_parent_components_are_preserved():
+    assert normalize_unix_path("../../a/../b") == "../../b"
+
+
+def test_preserved_leading_parent_not_removed_by_later_parent():
+    assert normalize_unix_path("../a/../..") == "../.."
+
+
+def test_special_only_exact_dot_and_dotdot():
+    assert normalize_unix_path(".../.hidden/a.b/..") == ".../.hidden"
+
+
+def test_relative_path_all_ignorable_components_returns_dot():
+    assert normalize_unix_path("a/..//./") == "."
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        normalize_unix_path(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def normalize_unix_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        if not parts:
+            return "/"
+        return "/" + "/".join(parts)
+
+    if not parts:
+        return "."
+    return "/".join(parts)
+
+
+__all__ = ["normalize_unix_path"]
+<<<END FILE>>>

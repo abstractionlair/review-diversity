@@ -1,0 +1,168 @@
+<<<FILE: task.md>>>
+# Task: Sliding Window Median
+
+Implement a function `sliding_window_median(nums, k)` that computes the median of every contiguous subarray (window) of length `k` in the input list `nums`.
+
+## Function Signature
+
+```python
+def sliding_window_median(nums: list[float], k: int) -> list[float]:
+```
+
+## Description
+
+Given a list of numbers `nums` and a window size `k`, slide a window of size `k` from left to right across `nums`. For each position, compute the median of the `k` elements currently in the window and append it to the result list.
+
+The function returns a list of medians, one per window position. The result list has length `len(nums) - k + 1`.
+
+## Median Definition
+
+- If `k` is **odd**, the median is the middle element of the sorted window.
+- If `k` is **even**, the median is the **average of the two middle elements** of the sorted window (i.e., `(sorted[k//2 - 1] + sorted[k//2]) / 2`).
+
+## Behavioral Requirements
+
+1. **Normal case (odd k):** For `nums = [1, 3, -1, -3, 5, 3, 6, 7]` and `k = 3`, return `[1.0, -1.0, -1.0, 3.0, 5.0, 6.0]`.
+2. **Normal case (even k):** For `nums = [1, 2, 3, 4]` and `k = 2`, return `[1.5, 2.5, 3.5]`.
+3. **Window equals full array (odd length):** When `k == len(nums)` and the length is odd, return a single-element list with the median of the entire array.
+4. **Window equals full array (even length):** When `k == len(nums)` and the length is even, return a single-element list with the average of the two middle elements.
+5. **Window of size 1:** When `k == 1`, every element is its own window; return a list equal to `nums` (as floats).
+6. **Empty input:** When `nums` is an empty list, return an empty list (regardless of `k`).
+7. **Single-element list with k=1:** Return a list containing that single element as a float.
+8. **Duplicate values:** Handle windows containing duplicate numbers correctly (e.g., `[2, 2, 2, 2]` with `k = 3` returns `[2.0, 2.0]`).
+9. **Negative numbers:** Handle windows with negative numbers correctly.
+10. **Floating-point inputs:** Accept and correctly handle float values in `nums`.
+11. **k larger than the list:** If `k > len(nums)` and `nums` is non-empty, return an empty list.
+12. **Result length:** The returned list always has exactly `max(0, len(nums) - k + 1)` elements.
+
+## Error Behavior
+
+- If `k <= 0`, raise a `ValueError` with the message `"k must be a positive integer"`.
+- If `k` is not an integer, raise a `TypeError` with the message `"k must be an integer"`.
+
+## Return Type
+
+`list[float]` — all medians must be returned as Python `float` values.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import sliding_window_median
+
+
+def test_normal_odd_k():
+    result = sliding_window_median([1, 3, -1, -3, 5, 3, 6, 7], 3)
+    assert result == [1.0, -1.0, -1.0, 3.0, 5.0, 6.0]
+
+
+def test_normal_even_k():
+    result = sliding_window_median([1, 2, 3, 4], 2)
+    assert result == [1.5, 2.5, 3.5]
+
+
+def test_window_equals_full_array_odd():
+    result = sliding_window_median([3, 1, 2], 3)
+    assert result == [2.0]
+
+
+def test_window_equals_full_array_even():
+    result = sliding_window_median([4, 1, 3, 2], 4)
+    # sorted: [1, 2, 3, 4], median = (2 + 3) / 2 = 2.5
+    assert result == [2.5]
+
+
+def test_window_size_one():
+    result = sliding_window_median([5, 3, 8, -1], 1)
+    assert result == [5.0, 3.0, 8.0, -1.0]
+
+
+def test_empty_input():
+    result = sliding_window_median([], 3)
+    assert result == []
+
+
+def test_single_element_k1():
+    result = sliding_window_median([42], 1)
+    assert result == [42.0]
+
+
+def test_duplicate_values():
+    result = sliding_window_median([2, 2, 2, 2], 3)
+    assert result == [2.0, 2.0]
+
+
+def test_negative_numbers():
+    result = sliding_window_median([-5, -1, -3, -2, -4], 3)
+    # windows: [-5,-1,-3]->-3.0, [-1,-3,-2]->-2.0, [-3,-2,-4]->-3.0
+    assert result == [-3.0, -2.0, -3.0]
+
+
+def test_float_inputs():
+    result = sliding_window_median([1.5, 2.5, 3.5], 2)
+    # windows: [1.5,2.5]->(1.5+2.5)/2=2.0, [2.5,3.5]->(2.5+3.5)/2=3.0
+    assert result == [2.0, 3.0]
+
+
+def test_k_larger_than_list():
+    result = sliding_window_median([1, 2, 3], 5)
+    assert result == []
+
+
+def test_result_length():
+    nums = [1, 2, 3, 4, 5, 6, 7]
+    k = 4
+    result = sliding_window_median(nums, k)
+    assert len(result) == len(nums) - k + 1
+
+
+def test_all_results_are_floats():
+    result = sliding_window_median([1, 2, 3, 4, 5], 3)
+    for val in result:
+        assert isinstance(val, float)
+
+
+def test_invalid_k_zero():
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_median([1, 2, 3], 0)
+
+
+def test_invalid_k_negative():
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_median([1, 2, 3], -1)
+
+
+def test_invalid_k_not_integer():
+    with pytest.raises(TypeError, match="k must be an integer"):
+        sliding_window_median([1, 2, 3], 2.0)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def sliding_window_median(nums: list, k: int) -> list:
+    """
+    Compute the median of every contiguous window of size k in nums.
+
+    Returns a list of floats of length max(0, len(nums) - k + 1).
+    Raises TypeError if k is not an integer.
+    Raises ValueError if k <= 0.
+    """
+    # Type check before value check
+    if not isinstance(k, int) or isinstance(k, bool):
+        raise TypeError("k must be an integer")
+    if k <= 0:
+        raise ValueError("k must be a positive integer")
+
+    n = len(nums)
+    if n == 0 or k > n:
+        return []
+
+    result = []
+    for i in range(n - k + 1):
+        window = sorted(nums[i:i + k])
+        if k % 2 == 1:
+            median = float(window[k // 2])
+        else:
+            median = (window[k // 2 - 1] + window[k // 2]) / 2.0
+        result.append(median)
+
+    return result
+<<<END FILE>>>

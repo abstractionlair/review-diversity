@@ -1,0 +1,236 @@
+<<<FILE: task.md>>>
+# Task: Tokenize a Simple Mathematical Expression
+
+## Overview
+
+Implement a function `tokenize(expression)` that takes a string containing a mathematical expression and returns a list of tokens. Each token is a 2-tuple `(type, value)` where `type` is a string and `value` is the parsed value of the token.
+
+## Function Signature
+
+```python
+def tokenize(expression: str) -> list[tuple[str, object]]:
+    ...
+```
+
+## Token Types
+
+The tokenizer must recognize the following token types (in order of priority):
+
+| Type       | Description                                         | Value type |
+|------------|-----------------------------------------------------|------------|
+| `"NUMBER"` | Integer or floating-point literal                   | `float`    |
+| `"OP"`     | One of `+`, `-`, `*`, `/`, `^`                      | `str`      |
+| `"LPAREN"` | Left parenthesis `(`                                | `str`      |
+| `"RPAREN"` | Right parenthesis `)`                               | `str`      |
+| `"IDENT"`  | Identifier: starts with a letter or `_`, followed by letters, digits, or `_` | `str` |
+
+## Behavioral Requirements
+
+1. **Whitespace**: All whitespace characters (spaces, tabs, newlines) between tokens are silently ignored. Whitespace does not appear as a token.
+
+2. **Numbers**: A number token matches an optional sequence of digits, optionally followed by a decimal point and more digits. Specifically:
+   - Integer literals like `42` → `("NUMBER", 42.0)`
+   - Floating-point literals like `3.14` → `("NUMBER", 3.14)`
+   - A leading decimal point like `.5` → `("NUMBER", 0.5)`
+   - A trailing decimal point like `5.` → `("NUMBER", 5.0)`
+   - The value of a `NUMBER` token is always a Python `float`.
+
+3. **Operators**: Each operator character `+`, `-`, `*`, `/`, `^` produces `("OP", "<char>")`.
+
+4. **Parentheses**: `(` produces `("LPAREN", "(")` and `)` produces `("RPAREN", ")")`.
+
+5. **Identifiers**: A sequence starting with a letter (`a-z`, `A-Z`) or underscore `_`, followed by zero or more letters, digits, or underscores. Value is the matched string as-is.
+
+6. **Unknown characters**: If the tokenizer encounters a character that does not match any token type (and is not whitespace), it must raise a `ValueError` with a message containing the unrecognized character. Examples of invalid characters: `@`, `#`, `$`, `!`.
+
+7. **Empty string**: Tokenizing an empty string `""` returns an empty list `[]`.
+
+8. **Whitespace-only string**: Tokenizing a string containing only whitespace returns an empty list `[]`.
+
+9. **Mixed expression**: A typical expression like `"3.14 * (x_1 + .5) / 2."` must produce tokens in left-to-right order matching the input.
+
+10. **Adjacent tokens without spaces**: Tokens that are unambiguous without whitespace (e.g., `"2+3"`, `"(x)"`) must be tokenized correctly.
+
+11. **Identifiers vs numbers**: A token starting with a digit is always a number; a token starting with a letter or underscore is always an identifier — they are never mixed.
+
+12. **Multicharacter identifiers**: Identifiers can be multiple characters long, e.g., `"sin"`, `"my_var2"`.
+
+## Return Type
+
+A `list` of `(str, object)` tuples. The list is ordered left-to-right as tokens appear in the input.
+
+## Error Behavior
+
+- Raise `ValueError` for any unrecognized character.
+- The error message must contain the offending character (so callers can identify which character caused the error).
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import tokenize
+
+
+def test_empty_string():
+    assert tokenize("") == []
+
+
+def test_whitespace_only():
+    assert tokenize("   \t\n  ") == []
+
+
+def test_single_integer():
+    result = tokenize("42")
+    assert result == [("NUMBER", 42.0)]
+
+
+def test_single_float():
+    result = tokenize("3.14")
+    assert result == [("NUMBER", 3.14)]
+
+
+def test_leading_decimal():
+    result = tokenize(".5")
+    assert result == [("NUMBER", 0.5)]
+
+
+def test_trailing_decimal():
+    result = tokenize("5.")
+    assert result == [("NUMBER", 5.0)]
+
+
+def test_operators():
+    result = tokenize("+ - * / ^")
+    assert result == [
+        ("OP", "+"),
+        ("OP", "-"),
+        ("OP", "*"),
+        ("OP", "/"),
+        ("OP", "^"),
+    ]
+
+
+def test_parentheses():
+    result = tokenize("()")
+    assert result == [("LPAREN", "("), ("RPAREN", ")")]
+
+
+def test_identifier_simple():
+    result = tokenize("x")
+    assert result == [("IDENT", "x")]
+
+
+def test_identifier_multichar():
+    result = tokenize("my_var2")
+    assert result == [("IDENT", "my_var2")]
+
+
+def test_identifier_underscore_start():
+    result = tokenize("_hidden")
+    assert result == [("IDENT", "_hidden")]
+
+
+def test_mixed_expression():
+    result = tokenize("3.14 * (x_1 + .5) / 2.")
+    assert result == [
+        ("NUMBER", 3.14),
+        ("OP", "*"),
+        ("LPAREN", "("),
+        ("IDENT", "x_1"),
+        ("OP", "+"),
+        ("NUMBER", 0.5),
+        ("RPAREN", ")"),
+        ("OP", "/"),
+        ("NUMBER", 2.0),
+    ]
+
+
+def test_adjacent_tokens_no_spaces():
+    result = tokenize("2+3")
+    assert result == [("NUMBER", 2.0), ("OP", "+"), ("NUMBER", 3.0)]
+
+
+def test_number_value_is_float():
+    result = tokenize("7")
+    assert len(result) == 1
+    token_type, token_value = result[0]
+    assert token_type == "NUMBER"
+    assert isinstance(token_value, float)
+    assert token_value == 7.0
+
+
+def test_unknown_character_raises_value_error():
+    with pytest.raises(ValueError, match="@"):
+        tokenize("x + @")
+
+
+def test_unknown_character_message_contains_char():
+    bad_char = "#"
+    with pytest.raises(ValueError) as exc_info:
+        tokenize(f"1 {bad_char} 2")
+    assert bad_char in str(exc_info.value)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import re
+
+
+def tokenize(expression: str) -> list[tuple[str, object]]:
+    """
+    Tokenize a simple mathematical expression string into a list of (type, value) tuples.
+
+    Token types: NUMBER (float), OP (str), LPAREN (str), RPAREN (str), IDENT (str).
+    Raises ValueError for unrecognized characters.
+    """
+    tokens = []
+    pos = 0
+    length = len(expression)
+
+    # Regex patterns for each token type
+    number_pattern = re.compile(r'\d+\.?\d*|\.\d+')
+    ident_pattern = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+    op_chars = set('+-*/^')
+
+    while pos < length:
+        ch = expression[pos]
+
+        # Skip whitespace
+        if ch in ' \t\n\r':
+            pos += 1
+            continue
+
+        # Try to match a number
+        m = number_pattern.match(expression, pos)
+        if m:
+            tokens.append(("NUMBER", float(m.group())))
+            pos = m.end()
+            continue
+
+        # Try to match an identifier
+        m = ident_pattern.match(expression, pos)
+        if m:
+            tokens.append(("IDENT", m.group()))
+            pos = m.end()
+            continue
+
+        # Operator
+        if ch in op_chars:
+            tokens.append(("OP", ch))
+            pos += 1
+            continue
+
+        # Parentheses
+        if ch == '(':
+            tokens.append(("LPAREN", "("))
+            pos += 1
+            continue
+
+        if ch == ')':
+            tokens.append(("RPAREN", ")"))
+            pos += 1
+            continue
+
+        # Unrecognized character
+        raise ValueError(f"Unrecognized character: {ch!r}")
+
+    return tokens
+<<<END FILE>>>

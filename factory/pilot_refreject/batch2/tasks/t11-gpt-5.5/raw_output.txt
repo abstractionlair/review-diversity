@@ -1,0 +1,191 @@
+<<<FILE: task.md>>>
+# Task: deterministic build order
+
+Implement a function that computes a deterministic build order for items with prerequisites.
+
+## Signature
+
+```python
+def build_order(dependencies: dict[str, list[str]]) -> list[str]:
+    ...
+```
+
+## Description
+
+`dependencies` maps an item name to a list of item names that must be completed before that item can be completed.
+
+Return a list containing every item exactly once, in an order where every prerequisite appears before any item that depends on it.
+
+Some prerequisites may appear only inside prerequisite lists and not as keys in the dictionary. These prerequisite-only items must still be included in the returned build order and should be treated as having no prerequisites of their own.
+
+## Behavioral requirements
+
+- The returned list must contain every unique item name that appears either:
+  - as a key in `dependencies`, or
+  - inside any prerequisite list.
+- Every prerequisite must appear before the item that depends on it.
+- If more than one item is currently buildable, choose the lexicographically smallest item name first.
+  - This rule applies repeatedly throughout the build process, not just to the initial items.
+- An empty dictionary must return an empty list.
+- Duplicate prerequisite names in a single prerequisite list must be treated as one dependency.
+- The function must not mutate the input dictionary or any of its prerequisite lists.
+- If the dependency graph contains a cycle, raise `ValueError` with the message `"cycle detected"`.
+  - A self-dependency such as `{"a": ["a"]}` is also a cycle.
+- Invalid input must raise `TypeError`:
+  - `dependencies` must be a `dict`.
+  - Every key must be a `str`.
+  - Every value must be a `list`.
+  - Every item inside each prerequisite list must be a `str`.
+
+Use only the Python standard library.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import build_order
+
+
+def test_empty_dependencies_returns_empty_list():
+    assert build_order({}) == []
+
+
+def test_includes_prerequisites_that_are_not_keys():
+    dependencies = {
+        "app": ["lib"],
+        "lib": ["core"],
+        "docs": [],
+    }
+    assert build_order(dependencies) == ["core", "docs", "lib", "app"]
+
+
+def test_lexicographic_choice_among_initially_buildable_items():
+    dependencies = {
+        "banana": [],
+        "apple": [],
+        "cherry": [],
+    }
+    assert build_order(dependencies) == ["apple", "banana", "cherry"]
+
+
+def test_lexicographic_choice_is_reapplied_after_items_become_buildable():
+    dependencies = {
+        "cook": ["prep", "shop"],
+        "eat": ["cook"],
+        "prep": [],
+        "shop": [],
+        "clean": ["prep"],
+    }
+    assert build_order(dependencies) == ["prep", "clean", "shop", "cook", "eat"]
+
+
+def test_duplicate_prerequisites_are_treated_as_one_dependency():
+    dependencies = {
+        "deploy": ["test", "test"],
+        "test": [],
+    }
+    assert build_order(dependencies) == ["test", "deploy"]
+
+
+def test_function_does_not_mutate_input():
+    dependencies = {
+        "deploy": ["build", "test"],
+        "test": ["build"],
+        "build": [],
+    }
+    original_lists = {key: value[:] for key, value in dependencies.items()}
+
+    build_order(dependencies)
+
+    assert dependencies == original_lists
+
+
+def test_cycle_raises_value_error():
+    dependencies = {
+        "a": ["b"],
+        "b": ["c"],
+        "c": ["a"],
+    }
+    with pytest.raises(ValueError, match="^cycle detected$"):
+        build_order(dependencies)
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError, match="^cycle detected$"):
+        build_order({"a": ["a"]})
+
+
+def test_non_dict_input_raises_type_error():
+    with pytest.raises(TypeError):
+        build_order([("a", [])])
+
+
+def test_non_string_key_raises_type_error():
+    with pytest.raises(TypeError):
+        build_order({"a": [], 3: []})
+
+
+def test_non_list_value_raises_type_error():
+    with pytest.raises(TypeError):
+        build_order({"a": ("b",)})
+
+
+def test_non_string_prerequisite_raises_type_error():
+    with pytest.raises(TypeError):
+        build_order({"a": ["b", 3]})
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import heapq
+
+
+__all__ = ["build_order"]
+
+
+def build_order(dependencies: dict[str, list[str]]) -> list[str]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    nodes: set[str] = set()
+
+    for item, prerequisites in dependencies.items():
+        if not isinstance(item, str):
+            raise TypeError("dependency keys must be strings")
+        if not isinstance(prerequisites, list):
+            raise TypeError("dependency values must be lists")
+
+        nodes.add(item)
+
+        for prerequisite in prerequisites:
+            if not isinstance(prerequisite, str):
+                raise TypeError("prerequisites must be strings")
+            nodes.add(prerequisite)
+
+    adjacency: dict[str, set[str]] = {node: set() for node in nodes}
+    indegree: dict[str, int] = {node: 0 for node in nodes}
+
+    for item, prerequisites in dependencies.items():
+        for prerequisite in set(prerequisites):
+            if item not in adjacency[prerequisite]:
+                adjacency[prerequisite].add(item)
+                indegree[item] += 1
+
+    available = [node for node in nodes if indegree[node] == 0]
+    heapq.heapify(available)
+
+    result: list[str] = []
+
+    while available:
+        node = heapq.heappop(available)
+        result.append(node)
+
+        for dependent in adjacency[node]:
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                heapq.heappush(available, dependent)
+
+    if len(result) != len(nodes):
+        raise ValueError("cycle detected")
+
+    return result
+<<<END FILE>>>

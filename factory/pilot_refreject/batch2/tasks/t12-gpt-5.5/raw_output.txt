@@ -1,0 +1,169 @@
+<<<FILE: task.md>>>
+# Task: Parse one CSV-style line
+
+Implement the following function in `solution.py`:
+
+```python
+def parse_csv_line(line: str) -> list[str]:
+    ...
+```
+
+The function parses a single CSV-style record and returns its fields as a list of strings.
+
+## Behavioral requirements
+
+- `line` must be a `str`.
+  - If `line` is not a `str`, raise `TypeError`.
+- Fields are separated by commas that are not inside quoted fields.
+- The empty string represents one empty field:
+  - `parse_csv_line("")` must return `[""]`.
+- Empty fields are allowed:
+  - Consecutive commas create empty fields between them.
+  - A trailing comma creates a final empty field.
+- Unquoted fields:
+  - An unquoted field consists of all characters up to the next comma or the end of the string.
+  - Spaces and tabs in unquoted fields must be preserved exactly.
+  - A double quote character (`"`) is not allowed anywhere inside an unquoted field. If one appears, raise `ValueError`.
+- Quoted fields:
+  - A field is quoted only when the first character of the field is a double quote (`"`).
+  - The opening and closing quotes are not included in the returned value.
+  - Commas inside quoted fields are part of the field value, not separators.
+  - Two consecutive double quotes (`""`) inside a quoted field represent one literal double quote (`"`) in the returned value.
+  - An empty quoted field (`""`) is valid and returns an empty string.
+  - If the end of the input is reached before a quoted field is closed, raise `ValueError`.
+- After a quoted field's closing quote:
+  - ASCII spaces (`" "`) and tabs (`"\t"`) may appear before the next comma or the end of the string.
+  - Those spaces and tabs are ignored and are not included in the returned field value.
+  - Any other character after the closing quote and before the next comma or end of string is invalid and must raise `ValueError`.
+
+## Examples
+
+```python
+parse_csv_line("a,b,c") == ["a", "b", "c"]
+parse_csv_line("a,,b,") == ["a", "", "b", ""]
+parse_csv_line('"a,b","he said ""hi"""') == ["a,b", 'he said "hi"']
+parse_csv_line('"abc"  \t,def') == ["abc", "def"]
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_csv_line
+
+
+def test_empty_line_returns_one_empty_field():
+    assert parse_csv_line("") == [""]
+
+
+def test_unquoted_fields_split_on_commas():
+    assert parse_csv_line("alpha,beta,gamma") == ["alpha", "beta", "gamma"]
+
+
+def test_empty_fields_between_and_after_commas():
+    assert parse_csv_line("a,,b,") == ["a", "", "b", ""]
+
+
+def test_unquoted_fields_preserve_spaces_and_tabs():
+    assert parse_csv_line(" a ,b\t,\t c ") == [" a ", "b\t", "\t c "]
+
+
+def test_quoted_fields_allow_commas():
+    assert parse_csv_line('"a,b,c",z') == ["a,b,c", "z"]
+
+
+def test_quoted_fields_decode_escaped_quotes():
+    assert parse_csv_line('"he said ""hi""",done') == ['he said "hi"', "done"]
+
+
+def test_empty_quoted_field_is_empty_string():
+    assert parse_csv_line('"",x') == ["", "x"]
+
+
+def test_spaces_and_tabs_after_closing_quote_are_ignored():
+    assert parse_csv_line('"abc" \t ,def') == ["abc", "def"]
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        parse_csv_line(["a", "b"])
+
+
+def test_unclosed_quoted_field_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('"abc,def')
+
+
+def test_quote_inside_unquoted_field_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('ab"c,def')
+
+
+def test_non_whitespace_after_closing_quote_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('"abc"x,def')
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def parse_csv_line(line: str) -> list[str]:
+    if not isinstance(line, str):
+        raise TypeError("line must be a str")
+
+    fields = []
+    i = 0
+    n = len(line)
+
+    if n == 0:
+        return [""]
+
+    while True:
+        if i < n and line[i] == '"':
+            i += 1
+            chars = []
+            closed = False
+
+            while i < n:
+                char = line[i]
+                if char == '"':
+                    if i + 1 < n and line[i + 1] == '"':
+                        chars.append('"')
+                        i += 2
+                    else:
+                        i += 1
+                        closed = True
+                        break
+                else:
+                    chars.append(char)
+                    i += 1
+
+            if not closed:
+                raise ValueError("unterminated quoted field")
+
+            while i < n and line[i] in " \t":
+                i += 1
+
+            if i < n and line[i] != ",":
+                raise ValueError("invalid character after closing quote")
+
+            fields.append("".join(chars))
+        else:
+            chars = []
+            while i < n and line[i] != ",":
+                if line[i] == '"':
+                    raise ValueError("quote character in unquoted field")
+                chars.append(line[i])
+                i += 1
+
+            fields.append("".join(chars))
+
+        if i >= n:
+            break
+
+        i += 1
+
+        if i == n:
+            fields.append("")
+            break
+
+    return fields
+<<<END FILE>>>

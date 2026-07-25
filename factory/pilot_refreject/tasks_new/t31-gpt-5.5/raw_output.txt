@@ -1,0 +1,139 @@
+<<<FILE: task.md>>>
+# Task: Canonicalize a Unix-style path string
+
+Implement the following function in `solution.py`:
+
+```python
+def canonicalize_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Description
+
+Given a Unix-style path string, return its canonical normalized form using `/` as the separator. The function must be purely string-based: it must not access the filesystem, resolve symlinks, check whether files/directories exist, or use the current working directory.
+
+A path is **absolute** if it begins with `/`; otherwise it is **relative**.
+
+## Behavioral requirements
+
+- If `path` is not a `str`, raise `TypeError`.
+- Consecutive slashes are treated as a single separator.
+  - Example: `"a//b"` canonicalizes like `"a/b"`.
+- A component equal to `"."` means "current directory" and is removed.
+- For absolute paths:
+  - The result must begin with exactly one `/`.
+  - A component equal to `".."` removes the previous normal component if one exists.
+  - If there is no previous normal component, `".."` is ignored because an absolute path cannot go above root.
+  - If the normalized absolute path has no components, return `"/"`.
+- For relative paths:
+  - The result must not begin with `/`.
+  - A component equal to `".."` removes the previous normal component if one exists.
+  - A `".."` component must be preserved if there is no previous normal component to remove, or if the previous preserved component is also `".."`.
+  - If the normalized relative path has no components, return `"."`.
+- An empty input string is a relative path and must return `"."`.
+- A path containing only `"."`, slashes, or removable components must normalize according to the absolute/relative rules above.
+- Component names other than `"."` and `".."` are treated as ordinary names and must be preserved exactly.
+
+## Examples
+
+```python
+canonicalize_path("/usr//local/./bin/") == "/usr/local/bin"
+canonicalize_path("/a/b/../../c") == "/c"
+canonicalize_path("/../../a") == "/a"
+canonicalize_path("a/b/../c") == "a/c"
+canonicalize_path("../../a/../b") == "../../b"
+canonicalize_path("a/..") == "."
+canonicalize_path("/") == "/"
+canonicalize_path("") == "."
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import canonicalize_path
+
+
+def test_absolute_removes_repeated_slashes_dot_and_trailing_slash():
+    assert canonicalize_path("/usr//local/./bin/") == "/usr/local/bin"
+
+
+def test_absolute_parent_components_remove_previous_components():
+    assert canonicalize_path("/a/b/../../c") == "/c"
+
+
+def test_absolute_parent_components_cannot_go_above_root():
+    assert canonicalize_path("/../../a") == "/a"
+
+
+def test_absolute_root_remains_root():
+    assert canonicalize_path("/") == "/"
+
+
+def test_empty_string_is_relative_current_directory():
+    assert canonicalize_path("") == "."
+
+
+def test_relative_removes_repeated_slashes_dot_and_trailing_slash():
+    assert canonicalize_path("a//b/./c/") == "a/b/c"
+
+
+def test_relative_parent_components_remove_previous_normal_components():
+    assert canonicalize_path("a/b/../c") == "a/c"
+
+
+def test_relative_leading_parent_components_are_preserved():
+    assert canonicalize_path("../../a/../b") == "../../b"
+
+
+def test_relative_path_collapsing_to_empty_returns_dot():
+    assert canonicalize_path("a/..") == "."
+
+
+def test_relative_parent_after_preserved_parent_is_preserved():
+    assert canonicalize_path("../a/../../b") == "../../b"
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        canonicalize_path(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def canonicalize_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        if not parts:
+            return "/"
+        return "/" + "/".join(parts)
+
+    if not parts:
+        return "."
+    return "/".join(parts)
+
+
+__all__ = ["canonicalize_path"]
+<<<END FILE>>>

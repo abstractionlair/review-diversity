@@ -1,0 +1,25 @@
+=== implement (from scratch): h1-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-claude-sonnet-4.6__gpt-5.5__20260714T165813: success
+=== implement (from scratch): h2-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-claude-sonnet-4.6__gpt-5.5__20260714T165827: success
+=== implement (from scratch): h1-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-gpt-5.5__gpt-5.5__20260714T165839: success
+=== implement (from scratch): h2-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-gpt-5.5__gpt-5.5__20260714T165855: success
+=== implement (from scratch): h3-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h3-gpt-5.5__gpt-5.5__20260714T165910: success
+=== implement (from scratch): h4-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h4-gpt-5.5__gpt-5.5__20260714T165923: success
+=== noseed trajectories done for openai/gpt-5.5

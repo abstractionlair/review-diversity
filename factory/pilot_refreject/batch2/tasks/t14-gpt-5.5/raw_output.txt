@@ -1,0 +1,165 @@
+<<<FILE: task.md>>>
+# Task: Parse a simplified URL query string
+
+Implement the following function in `solution.py`:
+
+```python
+def parse_query(query: str) -> dict[str, list[str]]:
+    ...
+```
+
+The function parses a URL query string into a dictionary mapping each decoded key to a list of its decoded values.
+
+## Behavioral requirements
+
+- `query` must be a `str`.
+  - If `query` is not a string, raise `TypeError`.
+- If `query` starts with a single leading question mark (`?`), ignore that first character before parsing.
+  - For example, `"?a=1"` is parsed the same as `"a=1"`.
+- An empty query string, or a query string that becomes empty after removing a leading `?`, returns an empty dictionary.
+  - `""` returns `{}`.
+  - `"?"` returns `{}`.
+- Split the query into fields on literal ampersand characters (`&`) before percent-decoding.
+- Empty fields are ignored.
+  - For example, `"a=1&&b=2&"` is parsed as if it were `"a=1&b=2"`.
+- For each non-empty field:
+  - Split on the first literal equals sign (`=`) only.
+  - If there is no equals sign, the field is a key with an empty string value.
+  - The key may be an empty string.
+  - The value may be an empty string.
+- Percent-decoding and plus-decoding are applied to both keys and values after splitting:
+  - `+` decodes to a space character.
+  - `%HH` decodes to the byte with hexadecimal value `HH`.
+  - Both uppercase and lowercase hexadecimal digits are valid.
+  - Percent-decoded bytes must form valid UTF-8.
+  - Literal non-escaped Unicode characters in the input remain as themselves.
+- Percent-encoded delimiters do not act as separators.
+  - For example, `%26` decodes to `&` inside a key or value and does not split the query.
+  - `%3D` decodes to `=` inside a key or value and does not create another split point.
+- If a percent sign is not followed by exactly two hexadecimal digits, raise `ValueError`.
+- If percent-decoded bytes are not valid UTF-8, raise `ValueError`.
+- If the same decoded key appears more than once, append each decoded value to that key's list in the order encountered.
+- The returned dictionary's values must be lists of strings.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_query
+
+
+def test_empty_query_returns_empty_dict():
+    assert parse_query("") == {}
+    assert parse_query("?") == {}
+
+
+def test_simple_pairs_and_repeated_keys_preserve_value_order():
+    assert parse_query("a=1&b=2&a=3") == {"a": ["1", "3"], "b": ["2"]}
+
+
+def test_leading_question_mark_and_empty_fields_are_ignored():
+    assert parse_query("?a=1&&b=2&") == {"a": ["1"], "b": ["2"]}
+
+
+def test_missing_equals_means_empty_value():
+    assert parse_query("flag&name=alice") == {"flag": [""], "name": ["alice"]}
+
+
+def test_empty_keys_and_empty_values_are_allowed():
+    assert parse_query("=root&a=&=") == {"": ["root", ""], "a": [""]}
+
+
+def test_only_first_equals_sign_splits_field():
+    assert parse_query("token=a=b=c") == {"token": ["a=b=c"]}
+
+
+def test_plus_and_percent_decoding_apply_to_keys_and_values():
+    assert parse_query("first+name=Alice+Smith&caf%C3%A9=au+lait") == {
+        "first name": ["Alice Smith"],
+        "café": ["au lait"],
+    }
+
+
+def test_percent_encoded_delimiters_do_not_split_or_create_fields():
+    assert parse_query("a%26b=x%3Dy&plain=ok") == {
+        "a&b": ["x=y"],
+        "plain": ["ok"],
+    }
+
+
+@pytest.mark.parametrize("query", ["bad=%", "bad=%G0", "bad=%0", "%zz=value"])
+def test_malformed_percent_escape_raises_value_error(query):
+    with pytest.raises(ValueError):
+        parse_query(query)
+
+
+def test_invalid_utf8_percent_decoding_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_query("x=%FF")
+
+
+def test_non_string_query_raises_type_error():
+    with pytest.raises(TypeError):
+        parse_query(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def parse_query(query: str) -> dict[str, list[str]]:
+    if not isinstance(query, str):
+        raise TypeError("query must be a string")
+
+    def decode_component(component: str) -> str:
+        data = bytearray()
+        i = 0
+
+        while i < len(component):
+            char = component[i]
+
+            if char == "+":
+                data.append(ord(" "))
+                i += 1
+            elif char == "%":
+                if i + 2 >= len(component):
+                    raise ValueError("malformed percent escape")
+                hex_digits = component[i + 1 : i + 3]
+                try:
+                    byte_value = int(hex_digits, 16)
+                except ValueError as exc:
+                    raise ValueError("malformed percent escape") from exc
+                data.append(byte_value)
+                i += 3
+            else:
+                data.extend(char.encode("utf-8"))
+                i += 1
+
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("percent-decoded bytes are not valid UTF-8") from exc
+
+    if query.startswith("?"):
+        query = query[1:]
+
+    if query == "":
+        return {}
+
+    result: dict[str, list[str]] = {}
+
+    for field in query.split("&"):
+        if field == "":
+            continue
+
+        if "=" in field:
+            raw_key, raw_value = field.split("=", 1)
+        else:
+            raw_key, raw_value = field, ""
+
+        key = decode_component(raw_key)
+        value = decode_component(raw_value)
+
+        if key not in result:
+            result[key] = []
+        result[key].append(value)
+
+    return result
+<<<END FILE>>>

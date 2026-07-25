@@ -1,0 +1,133 @@
+<<<FILE: task.md>>>
+# Task: Normalize a POSIX-style path string
+
+Implement the following function in Python:
+
+```python
+def simplify_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Description
+
+Normalize a POSIX-style path string by interpreting path separators, current-directory markers, and parent-directory markers. This function is purely string-based: it must not inspect the real filesystem, expand `~`, resolve symlinks, or depend on the operating system.
+
+## Behavioral requirements
+
+- `path` must be a string.
+  - If `path` is not a `str`, raise `TypeError`.
+- A path is considered absolute if it begins with `/`.
+  - Absolute normalized paths must begin with exactly one `/`.
+  - Absolute paths must never go above the root directory.
+- A path is considered relative if it does not begin with `/`.
+  - Relative normalized paths must not begin with `/`.
+- Consecutive slashes are treated as a single separator.
+  - For example, `a//b` is equivalent to `a/b`.
+- Components equal to `.` or empty components are ignored.
+  - Empty components occur because of repeated, leading, or trailing slashes.
+- Components equal to `..` mean “parent directory”.
+  - For absolute paths, `..` removes the previous normal component if one exists; otherwise it is ignored at the root.
+  - For relative paths, `..` removes the previous normal component if one exists.
+  - For relative paths, if there is no previous normal component to remove, the `..` component must be preserved.
+  - For relative paths, a preserved leading `..` must not be removed by a later normal component.
+- Components that merely contain dots, such as `...`, `.hidden`, or `a..b`, are ordinary path names and must not be treated specially.
+- Trailing slashes are removed from the normalized result except for the absolute root path `/`.
+- If the normalized relative path has no components, return `"."`.
+- If the normalized absolute path has no components, return `"/"`.
+
+## Examples
+
+```python
+simplify_path("/a//b/./c/") == "/a/b/c"
+simplify_path("/a/../../b") == "/b"
+simplify_path("a/b/../c") == "a/c"
+simplify_path("../../a") == "../../a"
+simplify_path("") == "."
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import simplify_path
+
+
+def test_absolute_path_collapses_slashes_and_dots():
+    assert simplify_path("/a//b/./c/") == "/a/b/c"
+
+
+def test_absolute_parent_components_do_not_go_above_root():
+    assert simplify_path("/a/../../b") == "/b"
+
+
+def test_absolute_root_like_inputs_normalize_to_root():
+    assert simplify_path("///./../") == "/"
+
+
+def test_relative_parent_removes_previous_normal_component():
+    assert simplify_path("a/b/../c") == "a/c"
+
+
+def test_relative_leading_parent_components_are_preserved():
+    assert simplify_path("../../a") == "../../a"
+
+
+def test_relative_preserved_parent_not_removed_by_later_normal_component():
+    assert simplify_path("../a/..") == ".."
+
+
+def test_empty_relative_path_returns_dot():
+    assert simplify_path("") == "."
+
+
+def test_relative_only_ignored_components_returns_dot():
+    assert simplify_path("././") == "."
+
+
+def test_dot_containing_names_are_ordinary_components():
+    assert simplify_path("/.../.hidden/a..b/..") == "/.../.hidden"
+
+
+def test_trailing_slashes_removed_from_relative_result():
+    assert simplify_path("a/b///") == "a/b"
+
+
+def test_non_string_path_raises_type_error():
+    with pytest.raises(TypeError):
+        simplify_path(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def simplify_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        return "/" + "/".join(parts) if parts else "/"
+
+    return "/".join(parts) if parts else "."
+
+
+__all__ = ["simplify_path"]
+<<<END FILE>>>

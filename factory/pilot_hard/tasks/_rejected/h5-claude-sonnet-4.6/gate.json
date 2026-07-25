@@ -1,0 +1,7 @@
+{
+  "task_id": "h5-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T16:26:18Z",
+  "reason": "gate4_seed_complete: seed.py already passes the full suite (not a partial implementation)",
+  "isolated": true,
+  "allow_unisolated": false
+}

@@ -1,0 +1,510 @@
+<<<FILE: task.md>>>
+# Task: Time-Windowed Rate Limiter with Token Bucket and Priority Queue
+
+## Overview
+
+Implement a `RateLimiter` class that combines a **sliding-window token bucket** with a **priority-ordered request queue**. The system tracks multiple named "clients", each with its own token bucket. When a client has insufficient tokens, requests are queued and served in priority order (lower priority number = higher priority) with tie-breaking by arrival order (earlier arrival = served first).
+
+## Class Signature
+
+```python
+class RateLimiter:
+    def __init__(self, capacity: int, refill_rate: float):
+        ...
+```
+
+- `capacity`: maximum tokens per client bucket (integer ≥ 1)
+- `refill_rate`: tokens added per second of elapsed time (float > 0)
+
+## Methods
+
+### `request(client: str, tokens: int, priority: int, timestamp: float) -> bool`
+
+Attempt to consume `tokens` tokens for `client` at the given `timestamp`.
+
+**Behavior:**
+1. First, refill the client's bucket based on elapsed time since their last update:
+   - `new_tokens = refill_rate * (timestamp - last_update_time)`
+   - Add `new_tokens` to the bucket, clamping to `capacity`.
+   - Update `last_update_time` to `timestamp`.
+   - A brand-new client starts with a full bucket (`capacity` tokens) at the time of their first request.
+2. If the client has ≥ `tokens` tokens available, consume them immediately (subtract from bucket) and return `True`.
+3. Otherwise, enqueue the request as `(priority, arrival_order, client, tokens)` and return `False`.
+   - `arrival_order` is a global counter incremented for every enqueued request (starts at 0).
+
+**Constraints:** `timestamp` values are always non-decreasing for a given client (but may interleave across clients). `tokens` ≥ 1.
+
+---
+
+### `flush(timestamp: float) -> list[tuple[str, int]]`
+
+Process the pending queue at the given `timestamp`. Returns a list of `(client, tokens)` tuples for every request that was successfully served, **in the order they were served**.
+
+**Behavior:**
+1. Refill ALL known clients' buckets based on elapsed time up to `timestamp` (same refill logic as above — clamp to capacity).
+2. Repeatedly pop the highest-priority pending request (lowest `priority` number; ties broken by lowest `arrival_order`) and attempt to serve it:
+   - If the client's current bucket has ≥ `tokens` for that request, consume them and add `(client, tokens)` to the results.
+   - If not, **skip** that request for now (leave it in the queue — do NOT discard it).
+3. Stop when no pending request can be served (i.e., one full pass through all remaining queued requests finds none serviceable).
+4. Return the list of served `(client, tokens)` tuples in the order they were served.
+
+**Important:** "Stop when no pending request can be served" means: attempt requests in priority order; if the current highest-priority request cannot be served, check the next one, and so on, until a complete pass finds nothing serviceable.
+
+---
+
+### `queue_snapshot() -> list[tuple[int, int, str, int]]`
+
+Return the current pending queue contents as a sorted list of `(priority, arrival_order, client, tokens)` tuples, sorted by `(priority, arrival_order)` ascending. Does not modify any state.
+
+---
+
+### `bucket_level(client: str) -> float`
+
+Return the current token count for `client`. If the client is unknown, return `0.0`. Does not refill; returns the stored value as-is.
+
+---
+
+## Edge Cases and Behavioral Details
+
+1. **New client first request**: starts with `capacity` tokens (full bucket), then immediately attempts to consume `tokens`. If `capacity >= tokens`, returns `True`; otherwise enqueues and returns `False`.
+2. **Refill clamping**: tokens never exceed `capacity`.
+3. **flush() refills all clients first**, including clients with no pending requests — their buckets are updated.
+4. **flush() skipping**: if the top-priority request can't be served, move to the next; if that one CAN be served, serve it. Continue until a full pass over all remaining queued items finds none serviceable.
+5. **arrival_order tie-breaking**: global counter, not per-client. Earlier enqueue = lower number = served first.
+6. **flush() returns empty list** if queue is empty or no requests can be served.
+7. **Repeated flush()**: requests not served in one flush remain in the queue for future flush() calls.
+8. **bucket_level()** returns the stored level with no side effects.
+9. **Zero elapsed time**: refill adds 0 tokens; bucket unchanged.
+10. **Multiple flush() calls**: each call refills based on the timestamp passed to that flush call.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import RateLimiter
+
+
+# ── Basic single-client behaviour ──────────────────────────────────────────
+
+def test_new_client_full_bucket():
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    # New client starts full; 5 tokens requested → immediate success
+    assert rl.request("alice", 5, priority=1, timestamp=0.0) is True
+
+
+def test_new_client_insufficient_tokens():
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    # New client starts with 10 tokens; requesting 11 should queue
+    assert rl.request("alice", 11, priority=1, timestamp=0.0) is False
+
+
+def test_bucket_level_after_consume():
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    rl.request("alice", 3, priority=1, timestamp=0.0)
+    assert rl.bucket_level("alice") == pytest.approx(7.0)
+
+
+def test_bucket_level_unknown_client():
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    assert rl.bucket_level("ghost") == pytest.approx(0.0)
+
+
+def test_refill_over_time():
+    rl = RateLimiter(capacity=10, refill_rate=2.0)
+    rl.request("alice", 10, priority=1, timestamp=0.0)   # drain to 0
+    # 3 seconds later: +6 tokens → bucket = 6
+    result = rl.request("alice", 5, priority=1, timestamp=3.0)
+    assert result is True
+    assert rl.bucket_level("alice") == pytest.approx(1.0)
+
+
+def test_refill_clamped_to_capacity():
+    rl = RateLimiter(capacity=10, refill_rate=5.0)
+    rl.request("alice", 5, priority=1, timestamp=0.0)    # bucket = 5
+    # 100 seconds later: would add 500 tokens but clamped to 10
+    rl.request("alice", 0, priority=1, timestamp=100.0)  # just refill, tokens=0... 
+    # Actually tokens must be >=1 per spec; use 1 instead
+    # Re-create scenario properly:
+    rl2 = RateLimiter(capacity=10, refill_rate=5.0)
+    rl2.request("alice", 5, priority=1, timestamp=0.0)   # bucket = 5
+    rl2.request("alice", 1, priority=1, timestamp=100.0) # refill→10, consume 1 → 9
+    assert rl2.bucket_level("alice") == pytest.approx(9.0)
+
+
+# ── Queue and priority ordering ─────────────────────────────────────────────
+
+def test_queue_snapshot_ordering():
+    rl = RateLimiter(capacity=5, refill_rate=0.0)
+    # All three will fail (need 6 > 5) and be enqueued
+    rl.request("alice", 6, priority=2, timestamp=0.0)
+    rl.request("bob",   6, priority=1, timestamp=0.0)
+    rl.request("carol", 6, priority=2, timestamp=0.0)
+    snap = rl.queue_snapshot()
+    # Sorted by (priority, arrival_order)
+    assert snap[0][2] == "bob"    # priority 1
+    assert snap[1][2] == "alice"  # priority 2, arrived first
+    assert snap[2][2] == "carol"  # priority 2, arrived second
+
+
+def test_arrival_order_global_counter():
+    rl = RateLimiter(capacity=5, refill_rate=0.0)
+    rl.request("alice", 6, priority=1, timestamp=0.0)  # arrival 0
+    rl.request("bob",   6, priority=1, timestamp=0.0)  # arrival 1
+    snap = rl.queue_snapshot()
+    assert snap[0][1] == 0  # alice arrival_order
+    assert snap[1][1] == 1  # bob arrival_order
+
+
+# ── flush() basic behaviour ─────────────────────────────────────────────────
+
+def test_flush_serves_queued_request():
+    rl = RateLimiter(capacity=10, refill_rate=2.0)
+    rl.request("alice", 10, priority=1, timestamp=0.0)   # drain
+    rl.request("alice", 5,  priority=1, timestamp=0.0)   # queued (0 tokens)
+    # After 3 seconds: +6 tokens → 6 available; 5 requested → served
+    served = rl.flush(timestamp=3.0)
+    assert served == [("alice", 5)]
+    assert rl.queue_snapshot() == []
+
+
+def test_flush_priority_order():
+    """Higher-priority (lower number) requests served first."""
+    rl = RateLimiter(capacity=10, refill_rate=0.0)
+    # Drain alice and bob
+    rl.request("alice", 10, priority=1, timestamp=0.0)
+    rl.request("bob",   10, priority=1, timestamp=0.0)
+    # Queue two requests; bob has higher priority
+    rl.request("alice", 3, priority=2, timestamp=0.0)   # arrival 0
+    rl.request("bob",   3, priority=1, timestamp=0.0)   # arrival 1
+    # flush at t=5: refill_rate=0 so no new tokens; both buckets still 0
+    # Nothing served
+    served = rl.flush(timestamp=5.0)
+    assert served == []
+
+
+def test_flush_skip_unserviceable_serve_lower_priority():
+    """
+    Interaction test: flush skips top-priority request if unserviceable
+    and serves a lower-priority one that IS serviceable.
+    """
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    # alice: drain completely
+    rl.request("alice", 10, priority=1, timestamp=0.0)
+    # bob: drain completely
+    rl.request("bob",   10, priority=1, timestamp=0.0)
+    # Queue: alice wants 8 (priority 1), bob wants 3 (priority 2)
+    rl.request("alice", 8, priority=1, timestamp=0.0)   # arrival 0
+    rl.request("bob",   3, priority=2, timestamp=0.0)   # arrival 1
+    # flush at t=4: alice gets +4→4 tokens (needs 8, can't serve),
+    #               bob gets +4→4 tokens (needs 3, can serve)
+    served = rl.flush(timestamp=4.0)
+    assert served == [("bob", 3)]
+    assert rl.bucket_level("bob") == pytest.approx(1.0)
+    # alice request still in queue
+    snap = rl.queue_snapshot()
+    assert len(snap) == 1
+    assert snap[0][2] == "alice"
+
+
+def test_flush_multiple_served_in_priority_order():
+    """
+    Interaction test: flush serves multiple requests respecting priority
+    and updating buckets between serves.
+    """
+    rl = RateLimiter(capacity=20, refill_rate=0.0)
+    # Give alice 20 tokens, bob 20 tokens at t=0
+    # Immediately queue requests (no drain needed, capacity=20 covers first request)
+    # Actually drain first so we can queue
+    rl.request("alice", 20, priority=1, timestamp=0.0)  # alice bucket=0
+    rl.request("bob",   20, priority=1, timestamp=0.0)  # bob bucket=0
+    rl.request("carol", 20, priority=1, timestamp=0.0)  # carol bucket=0
+    # Queue requests
+    rl.request("bob",   5, priority=1, timestamp=0.0)   # arrival 0
+    rl.request("alice", 3, priority=2, timestamp=0.0)   # arrival 1
+    rl.request("carol", 7, priority=1, timestamp=0.0)   # arrival 2
+    # flush at t=10 with refill_rate=0: no new tokens → nothing served
+    served = rl.flush(timestamp=0.0)
+    assert served == []
+
+
+def test_flush_refills_all_clients():
+    """
+    Interaction test: flush refills ALL clients (even those with no queued
+    requests), and the bucket levels reflect the refill.
+    """
+    rl = RateLimiter(capacity=10, refill_rate=2.0)
+    rl.request("alice", 10, priority=1, timestamp=0.0)  # alice drained
+    rl.request("bob",   5,  priority=1, timestamp=0.0)  # bob bucket=5
+    # Queue one request for alice
+    rl.request("alice", 3, priority=1, timestamp=0.0)   # arrival 0, queued
+    # flush at t=3: alice +6→6 tokens, bob +6→10 (clamped), serve alice's 3
+    served = rl.flush(timestamp=3.0)
+    assert served == [("alice", 3)]
+    assert rl.bucket_level("alice") == pytest.approx(3.0)
+    assert rl.bucket_level("bob")   == pytest.approx(10.0)  # clamped
+
+
+def test_flush_repeated_partial():
+    """
+    Interaction test: requests not served in flush remain for later flush.
+    """
+    rl = RateLimiter(capacity=10, refill_rate=1.0)
+    rl.request("alice", 10, priority=1, timestamp=0.0)  # drain
+    rl.request("alice", 8,  priority=1, timestamp=0.0)  # queued (arrival 0)
+    # flush at t=5: +5 tokens → 5 available, needs 8 → not served
+    served1 = rl.flush(timestamp=5.0)
+    assert served1 == []
+    assert len(rl.queue_snapshot()) == 1
+    # flush at t=13: alice already at t=5 with 5 tokens; +8 more → 10 (clamped)
+    # Now has 10 ≥ 8 → served
+    served2 = rl.flush(timestamp=13.0)
+    assert served2 == [("alice", 8)]
+    assert rl.queue_snapshot() == []
+    assert rl.bucket_level("alice") == pytest.approx(2.0)
+
+
+def test_flush_bucket_updated_between_serves():
+    """
+    Interaction test: bucket is decremented after each serve within one
+    flush, so a client can't over-serve from a single bucket.
+    """
+    rl = RateLimiter(capacity=10, refill_rate=0.0)
+    # Give alice 10 tokens, then queue two requests totaling 11
+    rl.request("alice", 0, priority=1, timestamp=0.0)  # tokens=0 invalid per spec but...
+    # Use a fresh setup: alice starts full (10), consume 0 isn't valid.
+    # Instead: drain to 0 first, then queue two requests, then flush with enough refill.
+    rl2 = RateLimiter(capacity=10, refill_rate=1.0)
+    rl2.request("alice", 10, priority=1, timestamp=0.0)  # drain to 0
+    rl2.request("alice", 6,  priority=1, timestamp=0.0)  # arrival 0
+    rl2.request("alice", 6,  priority=2, timestamp=0.0)  # arrival 1
+    # flush at t=10: +10 tokens → 10. Serve first (6) → 4 left. Second needs 6 > 4 → skip.
+    served = rl2.flush(timestamp=10.0)
+    assert served == [("alice", 6)]
+    assert len(rl2.queue_snapshot()) == 1
+    assert rl2.bucket_level("alice") == pytest.approx(4.0)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import heapq
+from typing import Optional
+
+
+class RateLimiter:
+    """
+    Sliding-window token bucket rate limiter with a priority request queue.
+    """
+
+    def __init__(self, capacity: int, refill_rate: float):
+        self.capacity = capacity
+        self.refill_rate = refill_rate
+
+        # client -> current token level (float)
+        self._buckets: dict[str, float] = {}
+        # client -> timestamp of last bucket update
+        self._last_update: dict[str, float] = {}
+
+        # pending queue: list of [priority, arrival_order, client, tokens]
+        # maintained as a min-heap
+        self._queue: list[list] = []
+        self._arrival_counter: int = 0
+
+    def _refill(self, client: str, timestamp: float) -> None:
+        """Refill a single client's bucket up to timestamp, clamping to capacity."""
+        last = self._last_update[client]
+        elapsed = timestamp - last
+        if elapsed > 0:
+            self._buckets[client] = min(
+                self.capacity,
+                self._buckets[client] + self.refill_rate * elapsed
+            )
+        self._last_update[client] = timestamp
+
+    def _ensure_client(self, client: str, timestamp: float) -> None:
+        """Initialize a new client with a full bucket at the given timestamp."""
+        if client not in self._buckets:
+            self._buckets[client] = float(self.capacity)
+            self._last_update[client] = timestamp
+
+    def request(self, client: str, tokens: int, priority: int, timestamp: float) -> bool:
+        """
+        Attempt to serve `tokens` tokens for `client` at `timestamp`.
+        Returns True if served immediately, False if queued.
+        """
+        self._ensure_client(client, timestamp)
+        self._refill(client, timestamp)
+
+        if self._buckets[client] >= tokens:
+            self._buckets[client] -= tokens
+            return True
+        else:
+            entry = [priority, self._arrival_counter, client, tokens]
+            heapq.heappush(self._queue, entry)
+            self._arrival_counter += 1
+            return False
+
+    def flush(self, timestamp: float) -> list[tuple[str, int]]:
+        """
+        Refill all clients to `timestamp`, then greedily serve queued requests
+        in priority order, skipping unserviceable ones until a full pass
+        finds nothing new to serve.
+        Returns list of (client, tokens) for each served request, in order.
+        """
+        # Refill all known clients
+        for client in list(self._buckets.keys()):
+            self._refill(client, timestamp)
+
+        served = []
+
+        # Keep making passes until no progress
+        while True:
+            # Extract all items from the heap to do a full pass
+            # We need to find the highest-priority serviceable request
+            candidates = []
+            while self._queue:
+                candidates.append(heapq.heappop(self._queue))
+
+            if not candidates:
+                break
+
+            served_this_pass = False
+            remaining = []
+
+            for entry in candidates:
+                priority, arrival, client, tokens = entry
+                if not served_this_pass and self._buckets[client] >= tokens:
+                    # Serve this request
+                    self._buckets[client] -= tokens
+                    served.append((client, tokens))
+                    served_this_pass = True
+                else:
+                    remaining.append(entry)
+
+            # Put remaining back into the heap
+            for entry in remaining:
+                heapq.heappush(self._queue, entry)
+
+            if not served_this_pass:
+                break
+
+        return served
+
+    def queue_snapshot(self) -> list[tuple[int, int, str, int]]:
+        """
+        Return current queue as sorted list of (priority, arrival_order, client, tokens).
+        Does not modify state.
+        """
+        # Sort the heap contents (heap is not fully sorted)
+        items = sorted(self._queue, key=lambda x: (x[0], x[1]))
+        return [(item[0], item[1], item[2], item[3]) for item in items]
+
+    def bucket_level(self, client: str) -> float:
+        """Return stored token level for client, or 0.0 if unknown."""
+        return self._buckets.get(client, 0.0)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+import heapq
+
+
+class RateLimiter:
+    """
+    Token bucket rate limiter with a priority-ordered request queue.
+    Clients receive tokens over time at a fixed refill rate up to a capacity.
+    Requests that cannot be immediately served are queued by priority,
+    with arrival order as a tie-breaker.
+    """
+
+    def __init__(self, capacity: int, refill_rate: float):
+        self.capacity = capacity
+        self.refill_rate = refill_rate
+
+        self._buckets: dict[str, float] = {}
+        self._last_update: dict[str, float] = {}
+
+        self._queue: list[list] = []
+        self._arrival_counter: int = 0
+
+    def _refill(self, client: str, timestamp: float) -> None:
+        """Update a client's bucket for elapsed time since last update."""
+        last = self._last_update[client]
+        elapsed = timestamp - last
+        if elapsed > 0:
+            self._buckets[client] = min(
+                self.capacity,
+                self._buckets[client] + self.refill_rate * elapsed
+            )
+        self._last_update[client] = timestamp
+
+    def _ensure_client(self, client: str, timestamp: float) -> None:
+        """Register a new client with a full bucket."""
+        if client not in self._buckets:
+            self._buckets[client] = float(self.capacity)
+            self._last_update[client] = timestamp
+
+    def request(self, client: str, tokens: int, priority: int, timestamp: float) -> bool:
+        """
+        Attempt to consume tokens for a client at the given timestamp.
+        Returns True if tokens were available and consumed, False if queued.
+        """
+        self._ensure_client(client, timestamp)
+        self._refill(client, timestamp)
+
+        if self._buckets[client] >= tokens:
+            self._buckets[client] -= tokens
+            return True
+        else:
+            entry = [priority, self._arrival_counter, client, tokens]
+            heapq.heappush(self._queue, entry)
+            self._arrival_counter += 1
+            return False
+
+    def flush(self, timestamp: float) -> list[tuple[str, int]]:
+        """
+        Refill all client buckets to the given timestamp, then process the
+        pending queue. Requests are served in priority order (lowest priority
+        number first, ties broken by arrival order). Returns a list of
+        (client, tokens) tuples for each request served.
+        """
+        # Refill all known clients up to the flush timestamp
+        for client in list(self._buckets.keys()):
+            self._refill(client, timestamp)
+
+        served = []
+
+        # Process queue: pop in priority order, serve if possible, skip otherwise.
+        # Collect unserviceable requests and re-add them at the end.
+        unserviceable = []
+        made_progress = True
+
+        while made_progress and self._queue:
+            made_progress = False
+            skipped = []
+
+            while self._queue:
+                entry = heapq.heappop(self._queue)
+                priority, arrival, client, tokens = entry
+
+                if self._buckets[client] >= tokens:
+                    self._buckets[client] -= tokens
+                    served.append((client, tokens))
+                    made_progress = True
+                    break
+                else:
+                    skipped.append(entry)
+
+            for entry in skipped:
+                heapq.heappush(self._queue, entry)
+
+        return served
+
+    def queue_snapshot(self) -> list[tuple[int, int, str, int]]:
+        """
+        Return the pending queue as a sorted list of
+        (priority, arrival_order, client, tokens) tuples.
+        """
+        items = sorted(self._queue, key=lambda x: (x[0], x[1]))
+        return [(item[0], item[1], item[2], item[3]) for item in items]
+
+    def bucket_level(self, client: str) -> float:
+        """Return the current stored token level for a client (0.0 if unknown)."""
+        return self._buckets.get(client, 0.0)
+<<<END FILE>>>

@@ -1,0 +1,175 @@
+<<<FILE: task.md>>>
+# Task: Schedule tasks into dependency batches
+
+Implement the following function in `solution.py`:
+
+```python
+from collections.abc import Iterable
+
+def schedule_batches(dependencies: dict[str, Iterable[str]]) -> list[list[str]]:
+    ...
+```
+
+The input describes tasks and their prerequisites. Each key in `dependencies` is a task name, and its value is an iterable of task names that must be completed before that task can run.
+
+Return a list of batches. Each batch is a list of task names that can be run at the same time after all tasks in earlier batches have completed.
+
+## Behavioral requirements
+
+- Task names are strings.
+- The input must be a `dict`.
+- Each dictionary key must be a `str`.
+- Each prerequisite collection must be an iterable of strings.
+- A prerequisite collection itself must not be a `str` or `bytes`, because those would be ambiguous as collections of task names.
+- Each prerequisite name must be a `str`.
+- If any input type rule above is violated, raise `TypeError`.
+- Tasks that appear only as prerequisites, and not as keys in `dependencies`, must still be included in the output.
+- Duplicate prerequisite names for the same task must be treated as a single prerequisite.
+- If `dependencies` is empty, return an empty list.
+- A task with no prerequisites may appear in the first batch.
+- A task may appear in a batch only after all of its prerequisites have appeared in earlier batches.
+- Every task must appear exactly once in the output.
+- Within each batch, task names must be sorted in ascending lexicographic order.
+- Batches must be produced in dependency order: after each batch is completed, include all tasks whose remaining prerequisites are now satisfied.
+- If the dependency graph contains a cycle, including a self-dependency, raise `ValueError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import schedule_batches
+
+
+def test_empty_dependencies_returns_empty_list():
+    assert schedule_batches({}) == []
+
+
+def test_single_task_without_prerequisites_is_first_batch():
+    assert schedule_batches({"build": []}) == [["build"]]
+
+
+def test_prerequisite_only_task_is_included_before_dependent():
+    assert schedule_batches({"app": ["lib"]}) == [["lib"], ["app"]]
+
+
+def test_batch_members_are_sorted_lexicographically():
+    result = schedule_batches({"c": ["a"], "b": ["a"], "a": []})
+    assert result == [["a"], ["b", "c"]]
+
+
+def test_independent_tasks_share_earliest_possible_batch():
+    result = schedule_batches({"b": ["a"], "c": []})
+    assert result == [["a", "c"], ["b"]]
+
+
+def test_multiple_levels_and_duplicate_prerequisites():
+    result = schedule_batches(
+        {
+            "deploy": ["test", "test", "package"],
+            "package": ["build"],
+            "test": ["build"],
+            "build": [],
+        }
+    )
+    assert result == [["build"], ["package", "test"], ["deploy"]]
+
+
+def test_disconnected_components_are_scheduled_together_when_ready():
+    result = schedule_batches(
+        {
+            "api": ["schema"],
+            "web": ["assets"],
+            "schema": [],
+            "assets": [],
+        }
+    )
+    assert result == [["assets", "schema"], ["api", "web"]]
+
+
+def test_cycle_raises_value_error():
+    with pytest.raises(ValueError):
+        schedule_batches({"a": ["b"], "b": ["a"]})
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        schedule_batches({"a": ["a"]})
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    [
+        None,
+        [("a", [])],
+        {1: []},
+        {"a": "bc"},
+        {"a": b"bc"},
+        {"a": None},
+        {"a": [1]},
+    ],
+)
+def test_invalid_input_types_raise_type_error(bad_input):
+    with pytest.raises(TypeError):
+        schedule_batches(bad_input)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def schedule_batches(dependencies):
+    from collections.abc import Iterable
+
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    all_tasks = set()
+    prereqs_by_task = {}
+
+    for task, prereqs in dependencies.items():
+        if not isinstance(task, str):
+            raise TypeError("task names must be strings")
+        if isinstance(prereqs, (str, bytes)) or not isinstance(prereqs, Iterable):
+            raise TypeError("prerequisites must be an iterable of strings")
+
+        prereq_set = set()
+        for prereq in prereqs:
+            if not isinstance(prereq, str):
+                raise TypeError("prerequisite names must be strings")
+            prereq_set.add(prereq)
+            all_tasks.add(prereq)
+
+        all_tasks.add(task)
+        prereqs_by_task[task] = prereq_set
+
+    for task in all_tasks:
+        prereqs_by_task.setdefault(task, set())
+
+    dependents_by_prereq = {task: set() for task in all_tasks}
+    remaining_prereq_count = {}
+
+    for task, prereqs in prereqs_by_task.items():
+        remaining_prereq_count[task] = len(prereqs)
+        for prereq in prereqs:
+            dependents_by_prereq[prereq].add(task)
+
+    ready = sorted(task for task in all_tasks if remaining_prereq_count[task] == 0)
+    result = []
+    scheduled_count = 0
+
+    while ready:
+        batch = ready
+        result.append(batch)
+        scheduled_count += len(batch)
+
+        next_ready = []
+        for completed in batch:
+            for dependent in dependents_by_prereq[completed]:
+                remaining_prereq_count[dependent] -= 1
+                if remaining_prereq_count[dependent] == 0:
+                    next_ready.append(dependent)
+
+        ready = sorted(next_ready)
+
+    if scheduled_count != len(all_tasks):
+        raise ValueError("dependency graph contains a cycle")
+
+    return result
+<<<END FILE>>>

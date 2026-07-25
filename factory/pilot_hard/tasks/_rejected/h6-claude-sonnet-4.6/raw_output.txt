@@ -1,0 +1,513 @@
+<<<FILE: task.md>>>
+# Task: Time-Windowed Leaderboard with Score History
+
+Implement a `Leaderboard` class that tracks player scores over time, supports time-windowed queries, and maintains a history of score changes for rollback.
+
+## Overview
+
+The leaderboard tracks scores for named players. Each score update is stamped with a logical timestamp (a positive integer). The leaderboard supports querying the top-N players within a time window, computing score deltas, and rolling back to a previous timestamp.
+
+## Class Signature
+
+```python
+class Leaderboard:
+    def __init__(self):
+        ...
+```
+
+## Methods
+
+### `record(player: str, score: int, timestamp: int) -> None`
+
+Record a score for `player` at the given `timestamp`. The `score` is an **absolute** value (not a delta) — it replaces the player's score as of that timestamp.
+
+- `timestamp` must be a positive integer.
+- Multiple calls with the **same** `player` and **same** `timestamp` overwrite the previous entry (last write wins).
+- Scores can be any integer (including negative).
+- Players are implicitly created on first `record`.
+
+### `top(n: int, since: int, until: int) -> list[tuple[str, int]]`
+
+Return the top `n` players by their **effective score** within the time window `[since, until]` (both endpoints inclusive).
+
+A player's **effective score** for a window is their score from the **latest `record` call with `timestamp <= until`**, provided that timestamp is also `>= since`. If a player has no record in `[since, until]`, they are **excluded** from the results.
+
+- Returns a list of `(player_name, effective_score)` tuples, sorted **descending** by score.
+- Ties in score are broken by player name **ascending** (lexicographic order).
+- If `n` is greater than the number of qualifying players, return all qualifying players (fewer than `n` entries).
+- If no players qualify, return an empty list.
+
+### `delta(player: str, t1: int, t2: int) -> int`
+
+Return the change in score for `player` between timestamps `t1` and `t2`, where `t1 < t2`.
+
+- The score at timestamp `t` is defined as the player's score from the **latest record with timestamp `<= t`** (i.e. the most recent record at or before `t`).
+- If the player has no record at or before `t1`, their score at `t1` is treated as `0`.
+- If the player has no record at or before `t2`, their score at `t2` is treated as `0`.
+- Raises `KeyError` if `player` has never been recorded at all.
+- `t1` and `t2` do not need to correspond to actual recorded timestamps.
+
+### `rollback(timestamp: int) -> None`
+
+Remove all records with `timestamp > rollback_timestamp` (i.e. strictly greater than the given value). After rollback, the leaderboard state is as if those records were never made.
+
+- After rollback, any subsequent `record`, `top`, or `delta` calls operate on the post-rollback state.
+- Rolling back to a timestamp before any records results in an empty leaderboard.
+- Rolling back to a timestamp equal to or after the latest record is a no-op.
+
+## Behavioral Edge Cases
+
+1. **`top` with window containing no records**: returns `[]`.
+2. **`top` with `n=0`**: returns `[]`.
+3. **`delta` for unknown player**: raises `KeyError`.
+4. **`delta` when player has no record at or before `t1`**: score at `t1` is `0`, so delta is `score_at_t2 - 0`.
+5. **`delta` when player has no record at or before `t2`**: score at `t2` is `0`, so delta is `0 - score_at_t1`.
+6. **`rollback` then `record`**: new records after rollback are valid; rolled-back records are gone.
+7. **`rollback` then `top`**: top only sees post-rollback records.
+8. **`rollback` then `delta`**: delta uses only post-rollback records; if player has no remaining records, raises `KeyError`.
+9. **Tie-breaking in `top`**: equal scores sorted by player name ascending.
+10. **Overwrite same timestamp**: last `record` call for same player+timestamp wins; only one entry exists for that player+timestamp.
+11. **`top` window `[since, until]`**: a player's qualifying record must have `since <= record_timestamp <= until`; the player's score is from the latest such record.
+12. **Multiple records for one player**: `top` and `delta` use the latest timestamp `<= until` (for `top`) or `<= t` (for `delta`).
+
+## Interaction Dependencies
+
+- `top` correctness depends on both `record` (to populate state) and the window-filtering logic.
+- `delta` correctness depends on `record` (state) and the "score at time t" lookup shared with `top`.
+- `rollback` correctness interacts with all three: it must correctly prune the state that `top`, `delta`, and future `record` calls depend on.
+- Overwrite (same player+timestamp) interacts with `top` tie-breaking and `delta` computation.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import Leaderboard
+
+
+# ── basic record + top ────────────────────────────────────────────────────────
+
+def test_top_basic():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    lb.record("bob", 200, 2)
+    lb.record("carol", 150, 3)
+    result = lb.top(3, 1, 3)
+    assert result == [("bob", 200), ("carol", 150), ("alice", 100)]
+
+
+def test_top_n_less_than_players():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    lb.record("bob", 200, 2)
+    lb.record("carol", 150, 3)
+    result = lb.top(2, 1, 3)
+    assert result == [("bob", 200), ("carol", 150)]
+
+
+def test_top_empty_window():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    lb.record("bob", 200, 5)
+    result = lb.top(3, 2, 4)
+    assert result == []
+
+
+def test_top_n_zero():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    result = lb.top(0, 1, 10)
+    assert result == []
+
+
+def test_top_tie_breaking():
+    lb = Leaderboard()
+    lb.record("charlie", 100, 1)
+    lb.record("alice", 100, 2)
+    lb.record("bob", 100, 3)
+    result = lb.top(3, 1, 3)
+    assert result == [("alice", 100), ("bob", 100), ("charlie", 100)]
+
+
+# ── basic delta ───────────────────────────────────────────────────────────────
+
+def test_delta_basic():
+    lb = Leaderboard()
+    lb.record("alice", 50, 1)
+    lb.record("alice", 80, 5)
+    assert lb.delta("alice", 1, 5) == 30
+
+
+def test_delta_no_record_before_t1():
+    lb = Leaderboard()
+    lb.record("alice", 70, 5)
+    # no record at or before t1=2, so score@2 = 0
+    assert lb.delta("alice", 2, 5) == 70
+
+
+def test_delta_unknown_player():
+    lb = Leaderboard()
+    with pytest.raises(KeyError):
+        lb.delta("ghost", 1, 10)
+
+
+def test_delta_no_record_before_t2():
+    lb = Leaderboard()
+    lb.record("alice", 70, 3)
+    # no record at or before t2=2 (t2 < first record), score@2 = 0
+    # score@1 also 0 (no record at or before 1)
+    assert lb.delta("alice", 1, 2) == 0
+
+
+# ── overwrite same timestamp ──────────────────────────────────────────────────
+
+def test_overwrite_same_timestamp():
+    lb = Leaderboard()
+    lb.record("alice", 50, 3)
+    lb.record("alice", 90, 3)  # overwrites
+    result = lb.top(1, 1, 5)
+    assert result == [("alice", 90)]
+
+
+# ── rollback interactions ─────────────────────────────────────────────────────
+
+def test_rollback_removes_records():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    lb.record("alice", 200, 5)
+    lb.record("bob", 150, 3)
+    lb.rollback(2)
+    # only timestamp<=2 survive: alice@1=100, bob@3 is gone
+    result = lb.top(3, 1, 10)
+    assert result == [("alice", 100)]
+
+
+def test_rollback_then_record():
+    lb = Leaderboard()
+    lb.record("alice", 100, 1)
+    lb.record("alice", 200, 5)
+    lb.rollback(2)
+    lb.record("alice", 300, 4)  # new record after rollback
+    result = lb.top(1, 1, 10)
+    assert result == [("alice", 300)]
+
+
+def test_rollback_then_delta():
+    lb = Leaderboard()
+    lb.record("alice", 50, 1)
+    lb.record("alice", 120, 7)
+    lb.rollback(3)
+    # alice@7 removed; only alice@1=50 remains
+    assert lb.delta("alice", 1, 10) == 0  # score@1=50, score@10=50 (latest<=10 is ts=1), delta=0
+
+
+def test_rollback_removes_player_entirely():
+    lb = Leaderboard()
+    lb.record("alice", 100, 5)
+    lb.rollback(2)
+    with pytest.raises(KeyError):
+        lb.delta("alice", 1, 10)
+
+
+# ── interaction tests (multi-method correctness) ──────────────────────────────
+
+def test_interaction_top_uses_latest_in_window():
+    """top() must pick the latest record within [since,until], not just any."""
+    lb = Leaderboard()
+    lb.record("alice", 10, 1)
+    lb.record("alice", 50, 3)
+    lb.record("alice", 20, 5)
+    lb.record("bob", 40, 4)
+    # window [2,4]: alice's records in window: ts=3(50), ts=5 excluded (>4)
+    # so alice effective=50, bob effective=40
+    result = lb.top(2, 2, 4)
+    assert result == [("alice", 50), ("bob", 40)]
+
+
+def test_interaction_overwrite_affects_delta():
+    """Overwrite at same timestamp must affect delta computation."""
+    lb = Leaderboard()
+    lb.record("alice", 50, 3)
+    lb.record("alice", 90, 3)  # overwrites ts=3 to 90
+    lb.record("alice", 110, 7)
+    # score@3 = 90 (overwritten), score@7 = 110
+    assert lb.delta("alice", 3, 7) == 20
+
+
+def test_interaction_rollback_top_delta():
+    """After rollback, both top() and delta() must reflect the pruned state."""
+    lb = Leaderboard()
+    lb.record("alice", 30, 1)
+    lb.record("alice", 80, 4)
+    lb.record("bob", 60, 2)
+    lb.record("bob", 90, 6)
+    lb.rollback(3)
+    # Survivors: alice@1=30, bob@2=60
+    top_result = lb.top(2, 1, 10)
+    assert top_result == [("bob", 60), ("alice", 30)]
+    # delta for alice: score@1=30, score@10=30 (latest<=10 is ts=1)
+    assert lb.delta("alice", 1, 10) == 0
+    # delta for bob: score@1=0 (no record<=1 for bob... wait bob@2 exists)
+    # score@1: latest bob record <= 1: none -> 0
+    # score@10: latest bob record <= 10: ts=2 -> 60
+    assert lb.delta("bob", 1, 10) == 60
+
+
+def test_interaction_multiple_players_window_tie():
+    """top() tie-breaking + window filtering must work together correctly."""
+    lb = Leaderboard()
+    lb.record("zara", 200, 1)
+    lb.record("zara", 100, 3)   # zara's latest in [2,4] is ts=3: score=100
+    lb.record("anna", 100, 2)   # anna's latest in [2,4] is ts=2: score=100
+    lb.record("mike", 100, 4)   # mike's latest in [2,4] is ts=4: score=100
+    lb.record("anna", 50, 5)    # outside window [2,4]
+    result = lb.top(3, 2, 4)
+    # all three have score 100, tie-break by name ascending: anna, mike, zara
+    assert result == [("anna", 100), ("mike", 100), ("zara", 100)]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import bisect
+from collections import defaultdict
+
+
+class Leaderboard:
+    """
+    Time-windowed leaderboard with score history and rollback support.
+
+    Internal structure:
+      _records: dict[player -> sorted list of (timestamp, score)]
+                sorted by timestamp ascending; same-timestamp entries
+                are overwritten in place.
+    """
+
+    def __init__(self):
+        # player -> list of (timestamp, score), sorted by timestamp ascending
+        self._records = defaultdict(list)
+
+    # ------------------------------------------------------------------ helpers
+
+    def _score_at(self, player: str, t: int) -> int:
+        """
+        Return the player's effective score at logical time t:
+        the score from the latest record with timestamp <= t.
+        Returns 0 if no such record exists.
+        Assumes player exists in _records.
+        """
+        entries = self._records[player]
+        # entries is sorted by timestamp; find rightmost ts <= t
+        # bisect_right on timestamps: find insertion point for (t+1,)
+        # We store tuples (ts, score); bisect on first element.
+        lo, hi = 0, len(entries)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if entries[mid][0] <= t:
+                lo = mid + 1
+            else:
+                hi = mid
+        # lo-1 is the index of the last entry with ts <= t
+        idx = lo - 1
+        if idx < 0:
+            return 0
+        return entries[idx][1]
+
+    def _set_record(self, player: str, score: int, timestamp: int) -> None:
+        """
+        Insert or overwrite the record for player at timestamp.
+        Maintains the sorted-by-timestamp invariant.
+        """
+        entries = self._records[player]
+        # Binary search for existing entry at this timestamp
+        lo, hi = 0, len(entries)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if entries[mid][0] < timestamp:
+                lo = mid + 1
+            elif entries[mid][0] > timestamp:
+                hi = mid
+            else:
+                # exact match: overwrite
+                entries[mid] = (timestamp, score)
+                return
+        # No existing entry at timestamp: insert at position lo
+        entries.insert(lo, (timestamp, score))
+
+    # ------------------------------------------------------------------ public
+
+    def record(self, player: str, score: int, timestamp: int) -> None:
+        """Record an absolute score for player at timestamp."""
+        self._set_record(player, score, timestamp)
+
+    def top(self, n: int, since: int, until: int) -> list:
+        """
+        Return top n players by effective score within [since, until].
+        Effective score = score from latest record with since <= ts <= until.
+        Ties broken by player name ascending.
+        """
+        if n == 0:
+            return []
+
+        candidates = []
+        for player, entries in self._records.items():
+            # Find the latest record with timestamp in [since, until]
+            # First, find the last entry with ts <= until
+            lo, hi = 0, len(entries)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if entries[mid][0] <= until:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            idx = lo - 1  # last entry with ts <= until
+            if idx < 0:
+                continue
+            ts, score = entries[idx]
+            if ts < since:
+                continue  # latest-in-window record is before since
+            candidates.append((player, score))
+
+        # Sort: descending score, ascending name for ties
+        candidates.sort(key=lambda x: (-x[1], x[0]))
+        return candidates[:n]
+
+    def delta(self, player: str, t1: int, t2: int) -> int:
+        """
+        Return score change for player between t1 and t2.
+        Score at t is the latest record with ts <= t (0 if none).
+        Raises KeyError if player has never been recorded.
+        """
+        if player not in self._records:
+            raise KeyError(player)
+        score_t1 = self._score_at(player, t1)
+        score_t2 = self._score_at(player, t2)
+        return score_t2 - score_t1
+
+    def rollback(self, timestamp: int) -> None:
+        """
+        Remove all records with ts > timestamp.
+        Players with no remaining records are removed entirely.
+        """
+        to_delete = []
+        for player, entries in self._records.items():
+            # Remove all entries with ts > timestamp
+            # Find first index where ts > timestamp
+            lo, hi = 0, len(entries)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if entries[mid][0] <= timestamp:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            # lo is the first index with ts > timestamp
+            del entries[lo:]
+            if not entries:
+                to_delete.append(player)
+        for player in to_delete:
+            del self._records[player]
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+from collections import defaultdict
+
+
+class Leaderboard:
+    """
+    Time-windowed leaderboard with score history and rollback support.
+
+    Tracks player scores across logical timestamps. Supports windowed
+    top-N queries, score delta computation, and history rollback.
+    """
+
+    def __init__(self):
+        # player -> list of (timestamp, score), kept sorted by timestamp
+        self._records = defaultdict(list)
+
+    def _score_at(self, player: str, t: int) -> int:
+        """
+        Return the player's score at logical time t: the score from the
+        most recent record with timestamp <= t. Returns 0 if no such
+        record exists.
+        """
+        entries = self._records[player]
+        lo, hi = 0, len(entries)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if entries[mid][0] <= t:
+                lo = mid + 1
+            else:
+                hi = mid
+        idx = lo - 1
+        if idx < 0:
+            return 0
+        return entries[idx][1]
+
+    def _insert_sorted(self, player: str, score: int, timestamp: int) -> None:
+        """
+        Append a new record for player at timestamp, maintaining sort order.
+        Records are appended assuming timestamps arrive in increasing order.
+        """
+        entries = self._records[player]
+        entries.append((timestamp, score))
+
+    def record(self, player: str, score: int, timestamp: int) -> None:
+        """Record an absolute score for player at timestamp."""
+        self._insert_sorted(player, score, timestamp)
+
+    def top(self, n: int, since: int, until: int) -> list:
+        """
+        Return the top n players by effective score in the window [since, until].
+        Effective score is the score from the latest record with timestamp in
+        [since, until]. Ties are broken by player name in ascending order.
+        """
+        if n == 0:
+            return []
+
+        candidates = []
+        for player, entries in self._records.items():
+            lo, hi = 0, len(entries)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if entries[mid][0] <= until:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            idx = lo - 1
+            if idx < 0:
+                continue
+            ts, score = entries[idx]
+            if ts < since:
+                continue
+            candidates.append((player, score))
+
+        candidates.sort(key=lambda x: (-x[1], x[0]))
+        return candidates[:n]
+
+    def delta(self, player: str, t1: int, t2: int) -> int:
+        """
+        Return the change in score for player between timestamps t1 and t2.
+        Raises KeyError if the player has never been recorded.
+        """
+        if player not in self._records:
+            raise KeyError(player)
+        score_t1 = self._score_at(player, t1)
+        score_t2 = self._score_at(player, t2)
+        return score_t2 - score_t1
+
+    def rollback(self, timestamp: int) -> None:
+        """
+        Discard all records with timestamp strictly greater than the given value.
+        Players whose entire history is removed are deleted from the leaderboard.
+        """
+        to_delete = []
+        for player, entries in self._records.items():
+            lo, hi = 0, len(entries)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if entries[mid][0] <= timestamp:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            del entries[lo:]
+            if not entries:
+                to_delete.append(player)
+        for player in to_delete:
+            del self._records[player]
+<<<END FILE>>>

@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.0, "call_site": "refreject/screen/pilot::t4-gpt-5.5/openai/gpt-5.5/explanatory", "prompt_tokens": 1435, "completion_tokens": 448, "total_tokens": 1883, "timestamp": "2026-07-14T16:31:32Z", "attempt": 0}

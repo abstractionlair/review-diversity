@@ -1,0 +1,183 @@
+<<<FILE: task.md>>>
+# Task: Build a dependency schedule in parallel layers
+
+Implement the following function in Python:
+
+```python
+def build_schedule(dependencies: dict[str, list[str]]) -> list[list[str]]:
+    ...
+```
+
+The function receives a dependency mapping for named tasks and returns a deterministic layered schedule. Each key in `dependencies` is a task name, and its value is a list of task names that must be completed before that task can run.
+
+## Behavioral requirements
+
+- Return a list of layers, where each layer is a list of task names that can run in parallel.
+- A task may appear in a layer only after all of its prerequisites have appeared in earlier layers.
+- Tasks with no prerequisites appear in the first possible layer.
+- If multiple tasks are available in the same layer, sort that layer lexicographically.
+- The returned schedule must be deterministic and independent of the original dictionary insertion order.
+- If `dependencies` is empty, return an empty list.
+- Prerequisite names that are mentioned in a dependency list but are not keys in `dependencies` must still be included as tasks with no prerequisites of their own.
+- Duplicate prerequisite names in a task's dependency list must be ignored.
+- The input object and its nested lists must not be mutated.
+- If the dependency graph contains any cycle, including a task depending on itself directly, raise `ValueError`.
+- Input validation:
+  - If `dependencies` is not a `dict`, raise `TypeError`.
+  - If any task name is not a `str`, raise `TypeError`.
+  - If any prerequisite list is not a `list`, raise `TypeError`.
+  - If any prerequisite name is not a `str`, raise `TypeError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import build_schedule
+
+
+def test_empty_dependencies_return_empty_schedule():
+    assert build_schedule({}) == []
+
+
+def test_independent_tasks_are_in_one_sorted_layer():
+    deps = {"banana": [], "apple": [], "cherry": []}
+    assert build_schedule(deps) == [["apple", "banana", "cherry"]]
+
+
+def test_linear_chain_with_missing_root_dependency():
+    deps = {
+        "deploy": ["build"],
+        "build": ["test"],
+        "test": ["checkout"],
+    }
+    assert build_schedule(deps) == [["checkout"], ["test"], ["build"], ["deploy"]]
+
+
+def test_parallel_layers_are_sorted_and_earliest_possible():
+    deps = {
+        "eat": ["cook"],
+        "set_table": ["shop"],
+        "clean": ["eat"],
+        "cook": ["shop"],
+        "shop": [],
+    }
+    assert build_schedule(deps) == [["shop"], ["cook", "set_table"], ["eat"], ["clean"]]
+
+
+def test_missing_prerequisites_are_included_and_sorted():
+    deps = {"combine": ["zeta", "alpha", "middle"]}
+    assert build_schedule(deps) == [["alpha", "middle", "zeta"], ["combine"]]
+
+
+def test_duplicate_prerequisites_are_ignored():
+    deps = {
+        "package": ["compile", "compile", "test"],
+        "compile": [],
+        "test": ["compile", "compile"],
+    }
+    assert build_schedule(deps) == [["compile"], ["test"], ["package"]]
+
+
+def test_input_is_not_mutated():
+    deps = {
+        "b": ["a", "a"],
+        "c": ["b"],
+    }
+    original = {key: value[:] for key, value in deps.items()}
+    build_schedule(deps)
+    assert deps == original
+
+
+def test_cycle_raises_value_error():
+    deps = {
+        "a": ["c"],
+        "b": ["a"],
+        "c": ["b"],
+    }
+    with pytest.raises(ValueError):
+        build_schedule(deps)
+
+
+def test_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        build_schedule({"a": ["a"]})
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    [
+        None,
+        [("a", [])],
+        {1: []},
+        {"a": "b"},
+        {"a": ("b",)},
+        {"a": [2]},
+    ],
+)
+def test_invalid_inputs_raise_type_error(bad_input):
+    with pytest.raises(TypeError):
+        build_schedule(bad_input)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def build_schedule(dependencies: dict[str, list[str]]) -> list[list[str]]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    prerequisite_sets: dict[str, set[str]] = {}
+
+    for task, prereqs in dependencies.items():
+        if not isinstance(task, str):
+            raise TypeError("task names must be strings")
+        if not isinstance(prereqs, list):
+            raise TypeError("prerequisites must be provided as lists")
+
+        task_prereqs: set[str] = set()
+        for prereq in prereqs:
+            if not isinstance(prereq, str):
+                raise TypeError("prerequisite names must be strings")
+            task_prereqs.add(prereq)
+
+        prerequisite_sets[task] = task_prereqs
+
+    all_tasks = set(prerequisite_sets)
+    for prereqs in prerequisite_sets.values():
+        all_tasks.update(prereqs)
+
+    for task in all_tasks:
+        prerequisite_sets.setdefault(task, set())
+
+    dependents: dict[str, set[str]] = {task: set() for task in all_tasks}
+    remaining_prereq_count: dict[str, int] = {}
+
+    for task, prereqs in prerequisite_sets.items():
+        remaining_prereq_count[task] = len(prereqs)
+        for prereq in prereqs:
+            dependents[prereq].add(task)
+
+    ready = sorted(task for task, count in remaining_prereq_count.items() if count == 0)
+    schedule: list[list[str]] = []
+    processed_count = 0
+
+    while ready:
+        layer = ready
+        schedule.append(layer)
+        processed_count += len(layer)
+
+        next_ready: list[str] = []
+        for task in layer:
+            for dependent in dependents[task]:
+                remaining_prereq_count[dependent] -= 1
+                if remaining_prereq_count[dependent] == 0:
+                    next_ready.append(dependent)
+
+        ready = sorted(next_ready)
+
+    if processed_count != len(all_tasks):
+        raise ValueError("dependency graph contains a cycle")
+
+    return schedule
+
+
+__all__ = ["build_schedule"]
+<<<END FILE>>>

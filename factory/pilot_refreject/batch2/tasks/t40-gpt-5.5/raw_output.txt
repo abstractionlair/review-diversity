@@ -1,0 +1,163 @@
+<<<FILE: task.md>>>
+# Task: Add business days to a date
+
+Implement the following function in `solution.py`:
+
+```python
+import datetime
+from collections.abc import Iterable
+
+def add_business_days(
+    start_date: datetime.date,
+    offset: int,
+    holidays: Iterable[datetime.date] | None = None,
+) -> datetime.date:
+    ...
+```
+
+## Behavioral requirements
+
+- A business day is any Monday through Friday date that is not listed in `holidays`.
+- `holidays=None` means there are no holidays.
+- `offset` is the number of business days to move from `start_date`.
+  - If `offset` is positive, move forward through calendar days.
+  - If `offset` is negative, move backward through calendar days.
+  - `start_date` itself is never counted as one of the moved business days.
+- If `offset == 0`, return `start_date` unchanged after input validation, even if `start_date` is a weekend or holiday.
+- If `start_date` is a weekend or holiday and `offset` is nonzero, do not first adjust it to a business day. Begin counting from the next calendar day for positive offsets or the previous calendar day for negative offsets.
+- Weekend days must be skipped when counting in both directions.
+- Holiday dates must be skipped when counting in both directions.
+- Month and year boundaries must be handled normally.
+- Input validation:
+  - `start_date` must be a `datetime.date` instance, but not a `datetime.datetime` instance. Otherwise raise `TypeError`.
+  - `offset` must be an `int`, but not a `bool`. Otherwise raise `TypeError`.
+  - `holidays` must be `None` or an iterable whose elements are `datetime.date` instances, but not `datetime.datetime` instances. Otherwise raise `TypeError`.
+- The returned value must be a `datetime.date`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import datetime as dt
+
+import pytest
+
+from solution import add_business_days
+
+
+def d(year, month, day):
+    return dt.date(year, month, day)
+
+
+def test_positive_offset_within_same_workweek():
+    assert add_business_days(d(2025, 1, 6), 3) == d(2025, 1, 9)
+
+
+def test_zero_offset_returns_start_date_even_when_non_business_day():
+    holiday = d(2025, 7, 5)
+    assert add_business_days(holiday, 0, holidays=[holiday]) == holiday
+
+
+def test_positive_offset_skips_weekend():
+    assert add_business_days(d(2025, 1, 3), 1) == d(2025, 1, 6)
+
+
+def test_positive_offset_from_weekend_starts_counting_after_start_date():
+    assert add_business_days(d(2025, 1, 4), 1) == d(2025, 1, 6)
+
+
+def test_positive_offset_skips_holiday():
+    holidays = [d(2025, 12, 24)]
+    assert add_business_days(d(2025, 12, 22), 3, holidays=holidays) == d(2025, 12, 26)
+
+
+def test_positive_offset_handles_year_boundary_and_holiday():
+    holidays = [d(2025, 1, 1)]
+    assert add_business_days(d(2024, 12, 31), 1, holidays=holidays) == d(2025, 1, 2)
+
+
+def test_negative_offset_skips_weekend():
+    assert add_business_days(d(2025, 1, 6), -1) == d(2025, 1, 3)
+
+
+def test_negative_offset_skips_holiday():
+    holidays = [d(2025, 12, 25)]
+    assert add_business_days(d(2025, 12, 26), -2, holidays=holidays) == d(2025, 12, 23)
+
+
+def test_negative_offset_from_weekend_starts_counting_before_start_date():
+    assert add_business_days(d(2025, 1, 5), -1) == d(2025, 1, 3)
+
+
+@pytest.mark.parametrize("bad_start", ["2025-01-01", dt.datetime(2025, 1, 1)])
+def test_rejects_invalid_start_date_type(bad_start):
+    with pytest.raises(TypeError):
+        add_business_days(bad_start, 1)
+
+
+@pytest.mark.parametrize("bad_offset", [1.5, "2", True])
+def test_rejects_invalid_offset_type(bad_offset):
+    with pytest.raises(TypeError):
+        add_business_days(d(2025, 1, 1), bad_offset)
+
+
+def test_rejects_non_iterable_holidays_argument():
+    with pytest.raises(TypeError):
+        add_business_days(d(2025, 1, 1), 1, holidays=object())
+
+
+@pytest.mark.parametrize("bad_holiday", ["2025-01-02", dt.datetime(2025, 1, 2)])
+def test_rejects_invalid_holiday_element_type(bad_holiday):
+    with pytest.raises(TypeError):
+        add_business_days(d(2025, 1, 1), 1, holidays=[bad_holiday])
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import datetime as _dt
+
+__all__ = ["add_business_days"]
+
+
+def _is_plain_date(value):
+    return isinstance(value, _dt.date) and not isinstance(value, _dt.datetime)
+
+
+def _normalize_holidays(holidays):
+    if holidays is None:
+        return set()
+
+    try:
+        iterator = iter(holidays)
+    except TypeError as exc:
+        raise TypeError("holidays must be None or an iterable of datetime.date values") from exc
+
+    normalized = set()
+    for holiday in iterator:
+        if not _is_plain_date(holiday):
+            raise TypeError("each holiday must be a datetime.date, not datetime.datetime")
+        normalized.add(holiday)
+    return normalized
+
+
+def add_business_days(start_date: _dt.date, offset: int, holidays=None) -> _dt.date:
+    if not _is_plain_date(start_date):
+        raise TypeError("start_date must be a datetime.date, not datetime.datetime")
+
+    if not isinstance(offset, int) or isinstance(offset, bool):
+        raise TypeError("offset must be an int, not bool")
+
+    holiday_set = _normalize_holidays(holidays)
+
+    if offset == 0:
+        return start_date
+
+    step = 1 if offset > 0 else -1
+    remaining = abs(offset)
+    current = start_date
+
+    while remaining:
+        current += _dt.timedelta(days=step)
+        is_weekday = current.weekday() < 5
+        if is_weekday and current not in holiday_set:
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

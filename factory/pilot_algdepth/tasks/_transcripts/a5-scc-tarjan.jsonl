@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a5-scc-tarjan", "prompt_tokens": 2473, "completion_tokens": 5479, "total_tokens": 7952, "timestamp": "2026-07-14T18:43:44Z", "attempt": 0}

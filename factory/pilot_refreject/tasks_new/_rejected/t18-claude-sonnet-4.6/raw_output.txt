@@ -1,0 +1,287 @@
+<<<FILE: task.md>>>
+# Task: Tokenize and Evaluate a Simple Arithmetic Expression
+
+## Overview
+
+Implement a function `evaluate(expression: str) -> float` that parses and evaluates a string containing a simple arithmetic expression and returns the result as a `float`.
+
+## Function Signature
+
+```python
+def evaluate(expression: str) -> float:
+```
+
+## Supported Operations
+
+The expression may contain:
+- Non-negative integer and decimal literals (e.g., `3`, `4.5`, `0.25`)
+- The four binary operators: `+`, `-`, `*`, `/`
+- Parentheses `(` and `)` for grouping
+- Whitespace (spaces) anywhere between tokens — whitespace must be ignored
+
+## Operator Precedence and Associativity
+
+- `*` and `/` have higher precedence than `+` and `-`
+- All operators are **left-associative**
+- Parentheses override precedence in the standard way
+
+## Return Type
+
+Return a `float`. Even if the result is a whole number, return it as a `float` (e.g., `6.0`, not `6`).
+
+## Error Behavior
+
+- If `expression` is an empty string or contains only whitespace, raise `ValueError` with the message `"Empty expression"`.
+- If `expression` contains any character that is not a digit, `.`, `+`, `-`, `*`, `/`, `(`, `)`, or space, raise `ValueError` with the message `"Invalid character: <char>"` where `<char>` is the offending character (the first one found, left to right).
+- If the expression is syntactically malformed (e.g., mismatched parentheses, two consecutive operators, missing operand), raise `ValueError` with the message `"Malformed expression"`.
+- Division by zero should raise `ZeroDivisionError`.
+
+## Behavioral Requirements
+
+1. Basic addition: `"1 + 2"` → `3.0`
+2. Basic subtraction: `"10 - 3"` → `7.0`
+3. Basic multiplication: `"3 * 4"` → `12.0`
+4. Basic division: `"8 / 2"` → `4.0`
+5. Operator precedence: `"2 + 3 * 4"` → `14.0` (multiplication before addition)
+6. Left-associativity of subtraction: `"10 - 3 - 2"` → `5.0` (not `9.0`)
+7. Left-associativity of division: `"24 / 4 / 2"` → `3.0` (not `12.0`)
+8. Parentheses override precedence: `"(2 + 3) * 4"` → `20.0`
+9. Nested parentheses: `"((2 + 3) * (1 + 1))"` → `10.0`
+10. Decimal literals: `"1.5 + 2.5"` → `4.0`
+11. Mixed precedence with parentheses: `"2 * (3 + 4) - 1"` → `13.0`
+12. Expression with no spaces: `"3+4*2"` → `11.0`
+13. Single number: `"42"` → `42.0`
+14. Single decimal number: `"3.14"` → `3.14`
+15. Empty string raises `ValueError("Empty expression")`
+16. Whitespace-only string raises `ValueError("Empty expression")`
+17. Invalid character (e.g., `"3 ^ 2"`) raises `ValueError("Invalid character: ^")`
+18. Mismatched parentheses (e.g., `"(1 + 2"`) raises `ValueError("Malformed expression")`
+19. Consecutive operators (e.g., `"1 ++ 2"`) raises `ValueError("Malformed expression")`
+20. Division by zero (e.g., `"1 / 0"`) raises `ZeroDivisionError`
+21. Complex expression: `"3.5 * 2 + (10 - 4) / 3"` → `9.0`
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import evaluate
+
+
+def test_basic_addition():
+    assert evaluate("1 + 2") == 3.0
+
+
+def test_basic_subtraction():
+    assert evaluate("10 - 3") == 7.0
+
+
+def test_basic_multiplication():
+    assert evaluate("3 * 4") == 12.0
+
+
+def test_basic_division():
+    assert evaluate("8 / 2") == 4.0
+
+
+def test_operator_precedence_mul_over_add():
+    assert evaluate("2 + 3 * 4") == 14.0
+
+
+def test_left_associativity_subtraction():
+    assert evaluate("10 - 3 - 2") == 5.0
+
+
+def test_left_associativity_division():
+    assert evaluate("24 / 4 / 2") == 3.0
+
+
+def test_parentheses_override_precedence():
+    assert evaluate("(2 + 3) * 4") == 20.0
+
+
+def test_nested_parentheses():
+    assert evaluate("((2 + 3) * (1 + 1))") == 10.0
+
+
+def test_decimal_literals():
+    assert evaluate("1.5 + 2.5") == 4.0
+
+
+def test_mixed_precedence_with_parentheses():
+    assert evaluate("2 * (3 + 4) - 1") == 13.0
+
+
+def test_no_spaces():
+    assert evaluate("3+4*2") == 11.0
+
+
+def test_single_integer():
+    assert evaluate("42") == 42.0
+
+
+def test_single_decimal():
+    assert abs(evaluate("3.14") - 3.14) < 1e-9
+
+
+def test_empty_string_raises():
+    with pytest.raises(ValueError, match="Empty expression"):
+        evaluate("")
+
+
+def test_whitespace_only_raises():
+    with pytest.raises(ValueError, match="Empty expression"):
+        evaluate("   ")
+
+
+def test_invalid_character_raises():
+    with pytest.raises(ValueError, match="Invalid character: \\^"):
+        evaluate("3 ^ 2")
+
+
+def test_mismatched_parentheses_raises():
+    with pytest.raises(ValueError, match="Malformed expression"):
+        evaluate("(1 + 2")
+
+
+def test_consecutive_operators_raises():
+    with pytest.raises(ValueError, match="Malformed expression"):
+        evaluate("1 ++ 2")
+
+
+def test_division_by_zero_raises():
+    with pytest.raises(ZeroDivisionError):
+        evaluate("1 / 0")
+
+
+def test_complex_expression():
+    result = evaluate("3.5 * 2 + (10 - 4) / 3")
+    assert abs(result - 9.0) < 1e-9
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+"""
+Reference implementation of evaluate(expression: str) -> float.
+
+Uses a recursive-descent parser:
+  expr   = term (('+' | '-') term)*
+  term   = factor (('*' | '/') factor)*
+  factor = NUMBER | '(' expr ')'
+"""
+
+
+def evaluate(expression: str) -> float:
+    if not expression or not expression.strip():
+        raise ValueError("Empty expression")
+
+    # Validate characters
+    for ch in expression:
+        if ch not in '0123456789.+-*/(). ':
+            # '.' and ' ' are already in the set; re-check cleanly
+            pass
+    for ch in expression:
+        if not (ch.isdigit() or ch in '.+-*/() '):
+            raise ValueError(f"Invalid character: {ch}")
+
+    tokens = _tokenize(expression)
+    if not tokens:
+        raise ValueError("Empty expression")
+
+    parser = _Parser(tokens)
+    try:
+        result = parser.parse_expr()
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Malformed expression")
+
+    if parser.pos != len(parser.tokens):
+        raise ValueError("Malformed expression")
+
+    return float(result)
+
+
+def _tokenize(expression: str):
+    tokens = []
+    i = 0
+    while i < len(expression):
+        ch = expression[i]
+        if ch == ' ':
+            i += 1
+            continue
+        if ch in '+-*/()':
+            tokens.append(ch)
+            i += 1
+        elif ch.isdigit() or ch == '.':
+            j = i
+            dot_count = 0
+            while j < len(expression) and (expression[j].isdigit() or expression[j] == '.'):
+                if expression[j] == '.':
+                    dot_count += 1
+                    if dot_count > 1:
+                        raise ValueError("Malformed expression")
+                j += 1
+            tokens.append(float(expression[i:j]))
+            i = j
+        else:
+            raise ValueError(f"Invalid character: {ch}")
+    return tokens
+
+
+class _Parser:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.pos = 0
+
+    def peek(self):
+        if self.pos < len(self.tokens):
+            return self.tokens[self.pos]
+        return None
+
+    def consume(self):
+        tok = self.tokens[self.pos]
+        self.pos += 1
+        return tok
+
+    def parse_expr(self):
+        """expr = term (('+' | '-') term)*"""
+        left = self.parse_term()
+        while self.peek() in ('+', '-'):
+            op = self.consume()
+            right = self.parse_term()
+            if op == '+':
+                left = left + right
+            else:
+                left = left - right
+        return left
+
+    def parse_term(self):
+        """term = factor (('*' | '/') factor)*"""
+        left = self.parse_factor()
+        while self.peek() in ('*', '/'):
+            op = self.consume()
+            right = self.parse_factor()
+            if op == '*':
+                left = left * right
+            else:
+                if right == 0:
+                    raise ZeroDivisionError("division by zero")
+                left = left / right
+        return left
+
+    def parse_factor(self):
+        """factor = NUMBER | '(' expr ')'"""
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("Malformed expression")
+        if isinstance(tok, float):
+            self.consume()
+            return tok
+        if tok == '(':
+            self.consume()  # consume '('
+            val = self.parse_expr()
+            if self.peek() != ')':
+                raise ValueError("Malformed expression")
+            self.consume()  # consume ')'
+            return val
+        # Unexpected token (e.g., an operator where a number/factor is expected)
+        raise ValueError("Malformed expression")
+<<<END FILE>>>

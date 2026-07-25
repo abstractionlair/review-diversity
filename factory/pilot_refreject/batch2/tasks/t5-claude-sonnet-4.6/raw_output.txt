@@ -1,0 +1,253 @@
+<<<FILE: task.md>>>
+# Task: Tokenize a Simple Mathematical Expression
+
+## Overview
+
+Implement a function `tokenize(expression)` that takes a string containing a mathematical expression and returns a list of tokens. Each token is a 2-tuple `(type, value)` where `type` is a string and `value` is the parsed value.
+
+## Function Signature
+
+```python
+def tokenize(expression: str) -> list[tuple[str, object]]:
+    ...
+```
+
+## Token Types
+
+The tokenizer must recognize the following token types:
+
+| Type | Description | Value type |
+|------|-------------|------------|
+| `"NUMBER"` | An integer or floating-point literal | `float` |
+| `"OP"` | One of `+`, `-`, `*`, `/`, `^` | `str` (the operator character) |
+| `"LPAREN"` | `(` | `str` `"("` |
+| `"RPAREN"` | `)` | `str` `")"` |
+
+## Behavioral Requirements
+
+1. **Whitespace**: All whitespace (spaces, tabs) between tokens must be ignored. Whitespace within a number literal does not occur (numbers are contiguous sequences of digits and at most one decimal point).
+
+2. **Integer literals**: A sequence of one or more digits with no decimal point must be returned as a `NUMBER` token with a `float` value (e.g., `"42"` → `("NUMBER", 42.0)`).
+
+3. **Floating-point literals**: A sequence of digits containing exactly one `.` must be returned as a `NUMBER` token with a `float` value (e.g., `"3.14"` → `("NUMBER", 3.14)`).
+
+4. **Operators**: Each of `+`, `-`, `*`, `/`, `^` is a single-character `OP` token with the character itself as the value.
+
+5. **Parentheses**: `(` produces `("LPAREN", "(")` and `)` produces `("RPAREN", ")")`.
+
+6. **Empty string**: `tokenize("")` must return an empty list `[]`.
+
+7. **Whitespace-only string**: `tokenize("   ")` must return an empty list `[]`.
+
+8. **Multi-digit and multi-decimal numbers**: Numbers may have multiple digits (e.g., `"123"`, `"0.001"`). A number like `"1.2.3"` is invalid (see error behavior).
+
+9. **Unary minus context**: The tokenizer does NOT interpret unary minus — a `-` is always an `OP` token regardless of position.
+
+10. **Invalid characters**: If the expression contains any character that is not a digit, `.`, `+`, `-`, `*`, `/`, `^`, `(`, `)`, or whitespace, the function must raise a `ValueError` with a message that includes the offending character.
+
+11. **Invalid number format**: If a token that starts as a number (digit or `.`) contains more than one `.`, the function must raise a `ValueError`.
+
+12. **Leading decimal**: A number may start with `.` (e.g., `".5"` → `("NUMBER", 0.5)`).
+
+13. **Trailing decimal**: A number may end with `.` (e.g., `"5."` → `("NUMBER", 5.0)`).
+
+14. **Adjacent tokens without spaces**: Expressions like `"3+4"` or `"(1.5*2)"` must be tokenized correctly without requiring spaces between tokens.
+
+15. **Order preservation**: Tokens must appear in the list in the same left-to-right order as they appear in the expression.
+
+## Error Behavior
+
+- Raise `ValueError` for any unrecognized character.
+- Raise `ValueError` for a number token containing more than one decimal point (e.g., `"1.2.3"`).
+
+## Examples
+
+```python
+tokenize("1 + 2")
+# → [("NUMBER", 1.0), ("OP", "+"), ("NUMBER", 2.0)]
+
+tokenize("(3.14 * r) ^ 2")
+# → [("LPAREN", "("), ("NUMBER", 3.14), ("OP", "*"), ("NUMBER", 1.0)... ]
+# Actually:
+# → [("LPAREN", "("), ("NUMBER", 3.14), ("OP", "*"), ... ]
+# Note: 'r' would raise ValueError
+
+tokenize("3+4*2")
+# → [("NUMBER", 3.0), ("OP", "+"), ("NUMBER", 4.0), ("OP", "*"), ("NUMBER", 2.0)]
+
+tokenize(".5 + 1.")
+# → [("NUMBER", 0.5), ("OP", "+"), ("NUMBER", 1.0)]
+
+tokenize("")
+# → []
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import tokenize
+
+
+def test_empty_string():
+    assert tokenize("") == []
+
+
+def test_whitespace_only():
+    assert tokenize("   \t  ") == []
+
+
+def test_single_integer():
+    result = tokenize("42")
+    assert result == [("NUMBER", 42.0)]
+
+
+def test_single_float():
+    result = tokenize("3.14")
+    assert result == [("NUMBER", 3.14)]
+
+
+def test_leading_decimal():
+    result = tokenize(".5")
+    assert result == [("NUMBER", 0.5)]
+
+
+def test_trailing_decimal():
+    result = tokenize("5.")
+    assert result == [("NUMBER", 5.0)]
+
+
+def test_simple_expression_with_spaces():
+    result = tokenize("1 + 2")
+    assert result == [("NUMBER", 1.0), ("OP", "+"), ("NUMBER", 2.0)]
+
+
+def test_expression_no_spaces():
+    result = tokenize("3+4*2")
+    assert result == [
+        ("NUMBER", 3.0),
+        ("OP", "+"),
+        ("NUMBER", 4.0),
+        ("OP", "*"),
+        ("NUMBER", 2.0),
+    ]
+
+
+def test_all_operators():
+    result = tokenize("+-*/^")
+    assert result == [
+        ("OP", "+"),
+        ("OP", "-"),
+        ("OP", "*"),
+        ("OP", "/"),
+        ("OP", "^"),
+    ]
+
+
+def test_parentheses():
+    result = tokenize("(1+2)")
+    assert result == [
+        ("LPAREN", "("),
+        ("NUMBER", 1.0),
+        ("OP", "+"),
+        ("NUMBER", 2.0),
+        ("RPAREN", ")"),
+    ]
+
+
+def test_complex_expression():
+    result = tokenize("(3.14 * 2) ^ .5")
+    assert result == [
+        ("LPAREN", "("),
+        ("NUMBER", 3.14),
+        ("OP", "*"),
+        ("NUMBER", 2.0),
+        ("RPAREN", ")"),
+        ("OP", "^"),
+        ("NUMBER", 0.5),
+    ]
+
+
+def test_unary_minus_is_op():
+    result = tokenize("-3")
+    assert result == [("OP", "-"), ("NUMBER", 3.0)]
+
+
+def test_invalid_character_raises_value_error():
+    with pytest.raises(ValueError) as exc_info:
+        tokenize("3 + x")
+    assert "x" in str(exc_info.value)
+
+
+def test_invalid_number_double_decimal_raises_value_error():
+    with pytest.raises(ValueError):
+        tokenize("1.2.3")
+
+
+def test_order_preserved():
+    result = tokenize("10 / 2 - 3")
+    assert result == [
+        ("NUMBER", 10.0),
+        ("OP", "/"),
+        ("NUMBER", 2.0),
+        ("OP", "-"),
+        ("NUMBER", 3.0),
+    ]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def tokenize(expression: str) -> list[tuple[str, object]]:
+    """
+    Tokenize a mathematical expression string into a list of (type, value) tuples.
+    """
+    tokens = []
+    i = 0
+    n = len(expression)
+
+    while i < n:
+        ch = expression[i]
+
+        # Skip whitespace
+        if ch in (' ', '\t'):
+            i += 1
+            continue
+
+        # Number: starts with a digit or a '.'
+        if ch.isdigit() or ch == '.':
+            j = i
+            dot_count = 0
+            while j < n and (expression[j].isdigit() or expression[j] == '.'):
+                if expression[j] == '.':
+                    dot_count += 1
+                    if dot_count > 1:
+                        raise ValueError(
+                            f"Invalid number token: too many decimal points in "
+                            f"'{expression[i:j+1]}'"
+                        )
+                j += 1
+            number_str = expression[i:j]
+            tokens.append(("NUMBER", float(number_str)))
+            i = j
+            continue
+
+        # Operators
+        if ch in ('+', '-', '*', '/', '^'):
+            tokens.append(("OP", ch))
+            i += 1
+            continue
+
+        # Parentheses
+        if ch == '(':
+            tokens.append(("LPAREN", "("))
+            i += 1
+            continue
+
+        if ch == ')':
+            tokens.append(("RPAREN", ")"))
+            i += 1
+            continue
+
+        # Anything else is invalid
+        raise ValueError(f"Invalid character '{ch}' in expression")
+
+    return tokens
+<<<END FILE>>>

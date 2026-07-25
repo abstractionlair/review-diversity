@@ -1,0 +1,182 @@
+<<<FILE: task.md>>>
+# Task: Sliding Window Minimum
+
+## Overview
+
+Implement a function `sliding_window_minimum(arr, k)` that computes the minimum value in every contiguous subarray (window) of length `k` in the given list.
+
+## Function Signature
+
+```python
+def sliding_window_minimum(arr: list[int], k: int) -> list[int]:
+```
+
+## Parameters
+
+- `arr`: A list of integers (may be empty).
+- `k`: A positive integer specifying the window size.
+
+## Return Value
+
+Returns a list of integers where each element is the minimum value of the corresponding window of length `k`. The result list has length `max(0, len(arr) - k + 1)`.
+
+## Error Behavior
+
+- If `k` is less than or equal to 0, raise a `ValueError` with the message `"k must be a positive integer"`.
+- If `k` is greater than `len(arr)` and `arr` is non-empty, return an empty list.
+
+## Behavioral Requirements
+
+1. **Normal case**: For a window of size `k` sliding over `arr`, each output element is the minimum of exactly `k` consecutive elements.
+2. **Window equals array length**: When `k == len(arr)`, return a single-element list containing the minimum of the entire array.
+3. **Window size 1**: When `k == 1`, the output equals the input (every element is its own window minimum).
+4. **Empty array**: When `arr` is empty, return an empty list (regardless of `k`, as long as `k > 0`).
+5. **k greater than array length**: When `k > len(arr)` and `arr` is non-empty, return an empty list.
+6. **Duplicate values**: Windows containing duplicate values return the correct (possibly repeated) minimum.
+7. **Negative numbers**: The function handles arrays containing negative integers correctly.
+8. **All identical elements**: When all elements are the same, every window minimum equals that value.
+9. **Single-element array with k=1**: Returns a list containing that single element.
+10. **Decreasing array**: Correctly finds the minimum in each window even when the array is monotonically decreasing.
+11. **Invalid k=0**: Raises `ValueError` with message `"k must be a positive integer"`.
+12. **Invalid negative k**: Raises `ValueError` with message `"k must be a positive integer"`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import sliding_window_minimum
+
+
+def test_normal_case():
+    """Basic sliding window minimum over a mixed array."""
+    result = sliding_window_minimum([3, 1, 2, 5, 4, 6], 3)
+    assert result == [1, 1, 2, 4]
+
+
+def test_window_equals_array_length():
+    """When k == len(arr), result is a single-element list with the overall min."""
+    result = sliding_window_minimum([4, 2, 7, 1, 9], 5)
+    assert result == [1]
+
+
+def test_window_size_one():
+    """When k == 1, output equals input."""
+    arr = [5, 3, 8, 1, 4]
+    result = sliding_window_minimum(arr, 1)
+    assert result == [5, 3, 8, 1, 4]
+
+
+def test_empty_array():
+    """Empty array always returns empty list."""
+    result = sliding_window_minimum([], 3)
+    assert result == []
+
+
+def test_k_greater_than_array_length():
+    """When k > len(arr) and arr is non-empty, return empty list."""
+    result = sliding_window_minimum([1, 2, 3], 5)
+    assert result == []
+
+
+def test_duplicate_values():
+    """Windows with duplicate values return correct minimum."""
+    result = sliding_window_minimum([2, 2, 2, 2, 2], 3)
+    assert result == [2, 2, 2]
+
+
+def test_negative_numbers():
+    """Array with negative integers is handled correctly."""
+    result = sliding_window_minimum([-1, -3, 2, -2, 5], 2)
+    assert result == [-3, -3, -2, -2]
+
+
+def test_all_identical_elements():
+    """All-identical array returns that value for every window."""
+    result = sliding_window_minimum([7, 7, 7, 7], 2)
+    assert result == [7, 7, 7]
+
+
+def test_single_element_array():
+    """Single-element array with k=1 returns list with that element."""
+    result = sliding_window_minimum([42], 1)
+    assert result == [42]
+
+
+def test_decreasing_array():
+    """Monotonically decreasing array: minimum is always the last element in the window."""
+    result = sliding_window_minimum([9, 7, 5, 3, 1], 3)
+    assert result == [5, 3, 1]
+
+
+def test_invalid_k_zero():
+    """k=0 raises ValueError with correct message."""
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_minimum([1, 2, 3], 0)
+
+
+def test_invalid_k_negative():
+    """Negative k raises ValueError with correct message."""
+    with pytest.raises(ValueError, match="k must be a positive integer"):
+        sliding_window_minimum([1, 2, 3], -5)
+
+
+def test_window_size_two():
+    """Window of size 2 on a longer array."""
+    result = sliding_window_minimum([4, 3, 5, 2, 8, 1], 2)
+    assert result == [3, 3, 2, 2, 1]
+
+
+def test_mixed_positive_negative():
+    """Array mixing positive and negative values."""
+    result = sliding_window_minimum([-5, 0, 3, -2, 4, -1], 3)
+    assert result == [-5, -2, -2, -2]
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from collections import deque
+
+
+def sliding_window_minimum(arr: list[int], k: int) -> list[int]:
+    """
+    Compute the minimum value in every contiguous window of length k.
+
+    Args:
+        arr: List of integers.
+        k:   Window size (must be a positive integer).
+
+    Returns:
+        List of minimums for each window of length k.
+
+    Raises:
+        ValueError: If k <= 0.
+    """
+    if k <= 0:
+        raise ValueError("k must be a positive integer")
+
+    n = len(arr)
+    if n == 0 or k > n:
+        return []
+
+    # Use a deque to maintain indices of useful elements.
+    # The deque stores indices in increasing order, and the values at those
+    # indices are in non-decreasing order (front is always the current minimum).
+    dq: deque[int] = deque()
+    result: list[int] = []
+
+    for i in range(n):
+        # Remove indices that are outside the current window.
+        while dq and dq[0] < i - k + 1:
+            dq.popleft()
+
+        # Remove indices from the back whose values are >= arr[i],
+        # since arr[i] is smaller and will be in the window longer.
+        while dq and arr[dq[-1]] >= arr[i]:
+            dq.pop()
+
+        dq.append(i)
+
+        # Once we have processed at least k elements, record the window minimum.
+        if i >= k - 1:
+            result.append(arr[dq[0]])
+
+    return result
+<<<END FILE>>>

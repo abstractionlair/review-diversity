@@ -1,0 +1,135 @@
+<<<FILE: task.md>>>
+# Task: Normalize POSIX-style paths
+
+Implement the following function in `solution.py`:
+
+```python
+def normalize_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+The function must normalize a POSIX-style path string using purely lexical rules. It must not access the filesystem, resolve symlinks, inspect the current working directory, or use platform-specific path behavior.
+
+## Behavioral requirements
+
+- `path` must be a `str`.
+  - If `path` is not a `str`, raise `TypeError`.
+- A path is considered absolute if it starts with `/`; otherwise it is relative.
+- Multiple consecutive slashes are treated as a single separator.
+  - Example: `"/a//b"` normalizes to `"/a/b"`.
+- Empty path segments caused by repeated slashes or leading/trailing slashes are ignored.
+- A segment equal to `"."` is ignored.
+- A segment equal to `".."` means parent-directory navigation:
+  - For absolute paths:
+    - It removes the previous normal segment if one exists.
+    - If already at the root, it is ignored.
+    - Example: `"/a/../b"` normalizes to `"/b"`.
+    - Example: `"/../../a"` normalizes to `"/a"`.
+  - For relative paths:
+    - It removes the previous normal segment if one exists.
+    - If there is no previous normal segment to remove, it is preserved as a leading `".."`.
+    - If the previous preserved segment is also `".."`, another `".."` is preserved.
+    - Example: `"a/../b"` normalizes to `"b"`.
+    - Example: `"../../a"` normalizes to `"../../a"`.
+    - Example: `"../a/.."` normalizes to `".."`.
+- Segment names that merely contain dots but are not exactly `"."` or `".."` are normal segments.
+  - Examples: `"..."`, `".hidden"`, and `"a..b"` must be preserved as normal names.
+- The returned path must not contain repeated slashes, `"."` segments, or removable `".."` segments.
+- The returned path must not have a trailing slash, except for the absolute root path `"/"`.
+- If an absolute path normalizes to no segments, return `"/"`.
+  - Examples: `"/"`, `"/."`, and `"/a/.."` all normalize to `"/"`.
+- If a relative path normalizes to no segments, return `"."`.
+  - Examples: `""`, `"."`, `"./"`, and `"a/.."` all normalize to `"."`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_path
+
+
+def test_absolute_collapses_repeated_slashes_and_dot_segments():
+    assert normalize_path("/a//./b///c") == "/a/b/c"
+
+
+def test_absolute_parent_navigation_removes_previous_segments():
+    assert normalize_path("/alpha/beta/../gamma") == "/alpha/gamma"
+
+
+def test_absolute_parent_navigation_cannot_go_above_root():
+    assert normalize_path("/../../alpha/../beta") == "/beta"
+
+
+def test_relative_parent_navigation_removes_previous_normal_segments():
+    assert normalize_path("alpha/beta/../gamma/..") == "alpha"
+
+
+def test_relative_unmatched_parent_segments_are_preserved():
+    assert normalize_path("../../alpha/../beta") == "../../beta"
+
+
+def test_relative_parent_after_preserved_parent_is_preserved():
+    assert normalize_path("../alpha/../../beta") == "../../beta"
+
+
+def test_empty_and_dot_only_relative_paths_return_dot():
+    assert normalize_path("") == "."
+    assert normalize_path(".") == "."
+    assert normalize_path("././") == "."
+
+
+def test_absolute_paths_with_no_remaining_segments_return_root():
+    assert normalize_path("/") == "/"
+    assert normalize_path("/.") == "/"
+    assert normalize_path("/alpha/..") == "/"
+
+
+def test_trailing_slash_is_removed_except_for_root():
+    assert normalize_path("alpha/beta/") == "alpha/beta"
+    assert normalize_path("/alpha/beta/") == "/alpha/beta"
+    assert normalize_path("////") == "/"
+
+
+def test_dotlike_segment_names_are_preserved():
+    assert normalize_path("/.../.hidden/a..b/../file") == "/.../.hidden/file"
+
+
+def test_type_error_for_non_string_path():
+    with pytest.raises(TypeError):
+        normalize_path(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def normalize_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a str")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for segment in path.split("/"):
+        if segment == "" or segment == ".":
+            continue
+
+        if segment == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(segment)
+
+    if is_absolute:
+        return "/" + "/".join(parts) if parts else "/"
+
+    return "/".join(parts) if parts else "."
+
+
+__all__ = ["normalize_path"]
+<<<END FILE>>>

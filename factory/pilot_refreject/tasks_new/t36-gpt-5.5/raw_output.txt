@@ -1,0 +1,194 @@
+<<<FILE: task.md>>>
+# Task: Build deterministic dependency batches
+
+Implement the following function in Python:
+
+```python
+def build_order_batches(dependencies: dict[str, list[str]]) -> list[list[str]]:
+    ...
+```
+
+The function receives a dependency graph describing items that must be built or processed. Each dictionary key is an item name, and its value is a list of item names that must be completed before that key item can be completed.
+
+Return a list of batches. Each inner batch is a list of item names that can be completed at the same time. All prerequisites of an item must appear in earlier batches, never in the same batch.
+
+## Behavioral requirements
+
+1. `dependencies` must be a `dict`.
+   - If it is not a `dict`, raise `TypeError`.
+
+2. Every key in `dependencies` must be a `str`.
+   - If any key is not a `str`, raise `TypeError`.
+
+3. Every value in `dependencies` must be a `list`.
+   - If any value is not a `list`, raise `TypeError`.
+
+4. Every prerequisite name inside each value list must be a `str`.
+   - If any prerequisite is not a `str`, raise `TypeError`.
+
+5. An empty dictionary must return an empty list: `[]`.
+
+6. Items with no prerequisites may appear in the first batch.
+
+7. If multiple items are available in the same batch, that batch must be sorted lexicographically.
+
+8. The returned batches themselves must be deterministic:
+   - At each step, include all currently available items in one sorted batch.
+   - Then remove those items and continue.
+
+9. Prerequisite names that appear in value lists but are not keys in `dependencies` are still valid items.
+   - Treat them as items with no prerequisites.
+
+10. Duplicate prerequisite names in a value list must be ignored for dependency-counting purposes.
+    - For example, `{"app": ["lib", "lib"]}` means `app` depends on `lib` once.
+
+11. If the dependency graph contains a cycle, raise `ValueError`.
+    - This includes direct self-dependencies such as `{"a": ["a"]}`.
+    - This also includes longer cycles such as `{"a": ["b"], "b": ["a"]}`.
+
+12. The function must not mutate the input dictionary or any of its prerequisite lists.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import build_order_batches
+
+
+def test_empty_dependencies_returns_empty_list():
+    assert build_order_batches({}) == []
+
+
+def test_single_item_without_prerequisites():
+    assert build_order_batches({"app": []}) == [["app"]]
+
+
+def test_independent_items_are_sorted_in_one_batch():
+    deps = {"zeta": [], "alpha": [], "middle": []}
+    assert build_order_batches(deps) == [["alpha", "middle", "zeta"]]
+
+
+def test_linear_dependency_chain_creates_separate_batches():
+    deps = {"app": ["lib"], "lib": ["core"], "core": []}
+    assert build_order_batches(deps) == [["core"], ["lib"], ["app"]]
+
+
+def test_missing_prerequisite_is_included_as_root_item():
+    deps = {"app": ["lib"]}
+    assert build_order_batches(deps) == [["lib"], ["app"]]
+
+
+def test_batches_include_all_currently_available_items_sorted():
+    deps = {
+        "package": ["compile", "docs"],
+        "compile": ["parse", "typecheck"],
+        "docs": ["parse"],
+        "parse": [],
+        "typecheck": [],
+    }
+    assert build_order_batches(deps) == [
+        ["parse", "typecheck"],
+        ["compile", "docs"],
+        ["package"],
+    ]
+
+
+def test_duplicate_prerequisites_are_ignored():
+    deps = {"app": ["lib", "lib"], "lib": []}
+    assert build_order_batches(deps) == [["lib"], ["app"]]
+
+
+def test_direct_self_dependency_raises_value_error():
+    with pytest.raises(ValueError):
+        build_order_batches({"a": ["a"]})
+
+
+def test_longer_cycle_raises_value_error():
+    with pytest.raises(ValueError):
+        build_order_batches({"a": ["b"], "b": ["c"], "c": ["a"]})
+
+
+def test_dependencies_must_be_dict():
+    with pytest.raises(TypeError):
+        build_order_batches([("a", [])])
+
+
+def test_keys_values_and_prerequisites_must_have_required_types():
+    with pytest.raises(TypeError):
+        build_order_batches({1: []})
+
+    with pytest.raises(TypeError):
+        build_order_batches({"a": ("b",)})
+
+    with pytest.raises(TypeError):
+        build_order_batches({"a": [object()]})
+
+
+def test_input_is_not_mutated():
+    deps = {"app": ["lib", "lib"], "lib": []}
+    original_app_list = list(deps["app"])
+    result = build_order_batches(deps)
+
+    assert result == [["lib"], ["app"]]
+    assert deps == {"app": original_app_list, "lib": []}
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def build_order_batches(dependencies: dict[str, list[str]]) -> list[list[str]]:
+    if not isinstance(dependencies, dict):
+        raise TypeError("dependencies must be a dict")
+
+    all_items = set()
+    prereqs_by_item = {}
+
+    for item, prereqs in dependencies.items():
+        if not isinstance(item, str):
+            raise TypeError("all dependency keys must be strings")
+        if not isinstance(prereqs, list):
+            raise TypeError("all dependency values must be lists")
+
+        unique_prereqs = set()
+        for prereq in prereqs:
+            if not isinstance(prereq, str):
+                raise TypeError("all prerequisites must be strings")
+            unique_prereqs.add(prereq)
+
+        all_items.add(item)
+        all_items.update(unique_prereqs)
+        prereqs_by_item[item] = unique_prereqs
+
+    for item in all_items:
+        prereqs_by_item.setdefault(item, set())
+
+    dependents_by_prereq = {item: set() for item in all_items}
+    remaining_prereq_count = {}
+
+    for item, prereqs in prereqs_by_item.items():
+        remaining_prereq_count[item] = len(prereqs)
+        for prereq in prereqs:
+            dependents_by_prereq[prereq].add(item)
+
+    available = {item for item, count in remaining_prereq_count.items() if count == 0}
+    completed = set()
+    batches = []
+
+    while available:
+        batch = sorted(available)
+        batches.append(batch)
+
+        available = set()
+        for item in batch:
+            completed.add(item)
+            for dependent in dependents_by_prereq[item]:
+                remaining_prereq_count[dependent] -= 1
+                if remaining_prereq_count[dependent] == 0:
+                    available.add(dependent)
+
+    if len(completed) != len(all_items):
+        raise ValueError("dependency graph contains a cycle")
+
+    return batches
+
+
+__all__ = ["build_order_batches"]
+<<<END FILE>>>

@@ -1,0 +1,292 @@
+<<<FILE: task.md>>>
+# Task: Numerically stable streaming sample variance
+
+Implement a small class `RunningStats` in `solution.py`.
+
+## Public API
+
+```python
+class RunningStats:
+    def __init__(self):
+        ...
+
+    def update(self, x: float) -> None:
+        ...
+
+    def count(self) -> int:
+        ...
+
+    def mean(self) -> float:
+        ...
+
+    def variance(self) -> float:
+        ...
+```
+
+## Behavior
+
+`RunningStats` maintains statistics for a stream of numeric observations.
+
+- `__init__(self)` starts with zero observations.
+- `update(self, x: float) -> None` adds one observation and returns `None`.
+  - The implementation may convert `x` using normal Python `float(x)` semantics.
+  - No special handling of `nan` or infinity is required.
+- `count(self) -> int` returns the number of observations seen so far.
+- `mean(self) -> float` returns the arithmetic mean of all observations.
+  - If there are zero observations, raise `ValueError`.
+- `variance(self) -> float` returns the **sample variance**, not population variance:
+  - divide by `n - 1`, where `n` is the observation count.
+  - If there are zero observations, raise `ValueError`.
+  - If there is exactly one observation, raise `ValueError`, because sample variance is undefined for `n = 1`.
+
+## Required algorithmic approach
+
+Use Welford's online algorithm: maintain a running count, running mean, and `M2` accumulator for the sum of squared deviations from the current mean.
+
+Do **not** compute variance using the algebraically equivalent but numerically unstable formula
+
+```python
+(sum_x2 - sum_x**2 / n) / (n - 1)
+```
+
+That formula suffers catastrophic cancellation when values have a very large common offset but tiny spread.
+
+The implementation should use only the Python standard library.
+
+## Edge cases and examples covered by tests
+
+The tests exercise the following behavior:
+
+1. A new instance has count `0`.
+2. Calling `mean()` with no observations raises `ValueError`.
+3. Calling `variance()` with no observations raises `ValueError`.
+4. After one update, `count()` is `1`, `mean()` returns that value, and `variance()` raises `ValueError`.
+5. `update()` returns `None`.
+6. The smallest valid variance case, exactly two observations:
+   - observations `[1.0, 3.0]`
+   - sample variance is `2.0`.
+7. All-identical observations:
+   - twenty observations of `7.25`
+   - mean is `7.25`
+   - variance must be exactly `0.0`.
+8. Mixed negative and positive values:
+   - observations `[-5.0, -1.0, 0.0, 2.0, 9.0]`
+   - checked against the ordinary sample-variance definition.
+9. A mixture of very large and very small magnitudes:
+   - observations `[1e12, 1.0, -1e12, -1.0, 3.5, -3.5]`
+   - checked against the ordinary sample-variance definition.
+10. Incremental prefixes:
+    - after each update in `[10.0, -2.0, 4.0, 4.0]`, `count()` and `mean()` are checked;
+    - once at least two values have been seen, `variance()` is checked.
+11. Reversed input order:
+    - the final mean and variance for a short sequence and its reverse must agree within normal floating-point tolerance.
+12. Numerical-precision requirement:
+    - feed 5000 observations of the form `1e8 + (i % 7) * 1e-3` for `i in range(5000)`;
+    - compute the expected sample variance from the small offsets `(i % 7) * 1e-3`, not from the shifted values;
+    - `variance()` must be close to that expected value using `math.isclose` with `rel_tol=1e-6` and a small absolute tolerance to account for binary representation of the shifted decimal inputs.
+
+There is no wall-clock performance test for this task. The enforceable constraint is numerical precision.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import math
+
+import pytest
+
+from solution import RunningStats
+
+
+def sample_variance(values):
+    mean = math.fsum(values) / len(values)
+    return math.fsum((x - mean) ** 2 for x in values) / (len(values) - 1)
+
+
+def test_empty_stats_count_and_errors():
+    rs = RunningStats()
+
+    assert rs.count() == 0
+    with pytest.raises(ValueError):
+        rs.mean()
+    with pytest.raises(ValueError):
+        rs.variance()
+
+
+def test_single_observation_has_mean_but_no_sample_variance():
+    rs = RunningStats()
+
+    assert rs.update(42.5) is None
+
+    assert rs.count() == 1
+    assert math.isclose(rs.mean(), 42.5, rel_tol=0.0, abs_tol=0.0)
+    with pytest.raises(ValueError):
+        rs.variance()
+
+
+def test_exactly_two_observations_smallest_valid_variance():
+    rs = RunningStats()
+    rs.update(1.0)
+    rs.update(3.0)
+
+    assert rs.count() == 2
+    assert math.isclose(rs.mean(), 2.0, rel_tol=1e-15, abs_tol=0.0)
+    assert math.isclose(rs.variance(), 2.0, rel_tol=1e-15, abs_tol=0.0)
+
+
+def test_all_identical_values_have_exact_zero_variance():
+    rs = RunningStats()
+
+    for _ in range(20):
+        rs.update(7.25)
+
+    assert rs.count() == 20
+    assert math.isclose(rs.mean(), 7.25, rel_tol=0.0, abs_tol=0.0)
+    assert rs.variance() == 0.0
+
+
+def test_negative_and_positive_values():
+    values = [-5.0, -1.0, 0.0, 2.0, 9.0]
+    rs = RunningStats()
+
+    for value in values:
+        rs.update(value)
+
+    assert rs.count() == len(values)
+    assert math.isclose(rs.mean(), math.fsum(values) / len(values), rel_tol=1e-15, abs_tol=1e-15)
+    assert math.isclose(rs.variance(), sample_variance(values), rel_tol=1e-15, abs_tol=1e-15)
+
+
+def test_large_and_small_magnitudes_together():
+    values = [1e12, 1.0, -1e12, -1.0, 3.5, -3.5]
+    rs = RunningStats()
+
+    for value in values:
+        rs.update(value)
+
+    assert rs.count() == len(values)
+    assert math.isclose(rs.mean(), math.fsum(values) / len(values), rel_tol=1e-15, abs_tol=1e-12)
+    assert math.isclose(rs.variance(), sample_variance(values), rel_tol=1e-12, abs_tol=0.0)
+
+
+def test_incremental_prefix_results():
+    values = [10.0, -2.0, 4.0, 4.0]
+    rs = RunningStats()
+    seen = []
+
+    for value in values:
+        seen.append(value)
+        rs.update(value)
+
+        assert rs.count() == len(seen)
+        assert math.isclose(rs.mean(), math.fsum(seen) / len(seen), rel_tol=1e-15, abs_tol=1e-15)
+
+        if len(seen) == 1:
+            with pytest.raises(ValueError):
+                rs.variance()
+        else:
+            assert math.isclose(rs.variance(), sample_variance(seen), rel_tol=1e-15, abs_tol=1e-15)
+
+
+def test_final_results_are_stable_under_reversed_order_for_short_sequence():
+    values = [100.0, -50.5, 3.25, 8.125, -9.75, 1000.0]
+
+    forward = RunningStats()
+    for value in values:
+        forward.update(value)
+
+    backward = RunningStats()
+    for value in reversed(values):
+        backward.update(value)
+
+    assert forward.count() == backward.count() == len(values)
+    assert math.isclose(forward.mean(), backward.mean(), rel_tol=1e-14, abs_tol=1e-14)
+    assert math.isclose(forward.variance(), backward.variance(), rel_tol=1e-14, abs_tol=1e-10)
+
+
+def test_integer_inputs_are_accumulated_as_numeric_values():
+    values = [2, 4, 4, 4, 5, 5, 7, 9]
+    rs = RunningStats()
+
+    for value in values:
+        rs.update(value)
+
+    assert rs.count() == len(values)
+    assert math.isclose(rs.mean(), 5.0, rel_tol=0.0, abs_tol=0.0)
+    assert math.isclose(rs.variance(), sample_variance([float(v) for v in values]), rel_tol=1e-15, abs_tol=1e-15)
+
+
+def test_precision_with_large_common_offset_and_tiny_spread():
+    rs = RunningStats()
+    n = 5000
+
+    for i in range(n):
+        rs.update(1e8 + (i % 7) * 1e-3)
+
+    offsets = [(i % 7) * 1e-3 for i in range(n)]
+    expected = sample_variance(offsets)
+
+    assert math.isclose(rs.variance(), expected, rel_tol=1e-6, abs_tol=2e-11)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+class RunningStats:
+    def __init__(self):
+        self._count = 0
+        self._mean = 0.0
+        self._m2 = 0.0
+
+    def update(self, x: float) -> None:
+        value = float(x)
+        self._count += 1
+
+        delta = value - self._mean
+        self._mean += delta / self._count
+        delta2 = value - self._mean
+        self._m2 += delta * delta2
+
+        return None
+
+    def count(self) -> int:
+        return self._count
+
+    def mean(self) -> float:
+        if self._count == 0:
+            raise ValueError("mean is undefined with no observations")
+        return self._mean
+
+    def variance(self) -> float:
+        if self._count == 0:
+            raise ValueError("variance is undefined with no observations")
+        if self._count == 1:
+            raise ValueError("sample variance is undefined with one observation")
+        return self._m2 / (self._count - 1)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+class RunningStats:
+    def __init__(self):
+        self._count = 0
+        self._sum_x = 0.0
+        self._sum_x2 = 0.0
+
+    def update(self, x: float) -> None:
+        value = float(x)
+        self._count += 1
+        self._sum_x += value
+        self._sum_x2 += value * value
+        return None
+
+    def count(self) -> int:
+        return self._count
+
+    def mean(self) -> float:
+        if self._count == 0:
+            raise ValueError("mean is undefined with no observations")
+        return self._sum_x / self._count
+
+    def variance(self) -> float:
+        if self._count == 0:
+            raise ValueError("variance is undefined with no observations")
+        if self._count == 1:
+            raise ValueError("sample variance is undefined with one observation")
+        return (self._sum_x2 - (self._sum_x * self._sum_x) / self._count) / (self._count - 1)
+<<<END FILE>>>

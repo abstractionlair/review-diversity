@@ -1,0 +1,165 @@
+<<<FILE: task.md>>>
+# Task: Parse a URL-style query string
+
+Implement the following function in `solution.py`:
+
+```python
+def parse_query_string(query: str) -> dict[str, list[str]]:
+    ...
+```
+
+The function parses a URL-style query string into a dictionary mapping each decoded key to a list of its decoded values.
+
+## Behavioral requirements
+
+- `query` must be a `str`.
+  - If `query` is not a `str`, raise `TypeError`.
+- A single leading question mark (`?`) is optional and must be ignored.
+  - For example, `"?a=1"` is parsed the same as `"a=1"`.
+- An empty query string, or a query string that becomes empty after removing one leading `?`, returns `{}`.
+  - For example, `""` and `"?"` both return `{}`.
+- Parameters are separated only by ampersands (`&`).
+  - Empty parameter segments are ignored.
+  - For example, `"a=1&&b=2&"` is parsed as `{"a": ["1"], "b": ["2"]}`.
+- Each non-empty parameter segment is split into key and value at the first equals sign (`=`).
+  - If there is no equals sign, the value is the empty string.
+  - Additional equals signs are part of the value.
+  - For example, `"token=a=b"` becomes `{"token": ["a=b"]}`.
+- Empty keys and empty values are allowed.
+  - For example, `"=x&empty="` becomes `{"": ["x"], "empty": [""]}`.
+- Repeated keys must be preserved by appending values to a list in encounter order.
+  - For example, `"a=1&a=2"` becomes `{"a": ["1", "2"]}`.
+- Keys and values are decoded after splitting parameters.
+- Decoding rules:
+  - A plus sign (`+`) decodes to a space character (` `).
+  - Percent escapes of the form `%HH`, where `HH` are two hexadecimal digits, decode to the corresponding byte.
+  - Percent-decoded bytes are interpreted as UTF-8.
+  - Literal non-percent characters are preserved as their UTF-8 text.
+  - Percent-encoded delimiters do not act as separators after decoding. For example, `"a%26b=c%3Dd"` has one key, `"a&b"`, and one value, `"c=d"`.
+- Invalid percent encoding raises `ValueError`.
+  - This includes a `%` not followed by exactly two hexadecimal digits.
+- Percent escapes that produce invalid UTF-8 raise `ValueError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_query_string
+
+
+def test_empty_query_returns_empty_dict():
+    assert parse_query_string("") == {}
+
+
+def test_single_leading_question_mark_is_ignored():
+    assert parse_query_string("?a=1&b=2") == {"a": ["1"], "b": ["2"]}
+
+
+def test_question_mark_alone_returns_empty_dict():
+    assert parse_query_string("?") == {}
+
+
+def test_repeated_keys_preserve_value_order():
+    assert parse_query_string("a=1&a=2&a=3") == {"a": ["1", "2", "3"]}
+
+
+def test_empty_segments_are_ignored():
+    assert parse_query_string("&a=1&&b=2&") == {"a": ["1"], "b": ["2"]}
+
+
+def test_missing_equals_sign_means_empty_value():
+    assert parse_query_string("flag&name=alice") == {"flag": [""], "name": ["alice"]}
+
+
+def test_empty_keys_and_empty_values_are_allowed():
+    assert parse_query_string("=x&empty=&=") == {"": ["x", ""], "empty": [""]}
+
+
+def test_only_first_equals_sign_splits_key_from_value():
+    assert parse_query_string("token=a=b=c") == {"token": ["a=b=c"]}
+
+
+def test_plus_and_percent_decoding_support_utf8():
+    assert parse_query_string("name=Alice+Smith&city=S%C3%A3o+Paulo") == {
+        "name": ["Alice Smith"],
+        "city": ["São Paulo"],
+    }
+
+
+def test_percent_encoded_delimiters_do_not_split_parameters():
+    assert parse_query_string("a%26b=c%3Dd") == {"a&b": ["c=d"]}
+
+
+@pytest.mark.parametrize("query", ["bad=%", "bad=%2", "bad=%GG", "%X0=value"])
+def test_malformed_percent_escape_raises_value_error(query):
+    with pytest.raises(ValueError):
+        parse_query_string(query)
+
+
+def test_percent_escape_invalid_utf8_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_query_string("bad=%E2%28%A1")
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        parse_query_string(123)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def parse_query_string(query: str) -> dict[str, list[str]]:
+    if not isinstance(query, str):
+        raise TypeError("query must be a string")
+
+    if query.startswith("?"):
+        query = query[1:]
+
+    if query == "":
+        return {}
+
+    def decode_component(component: str) -> str:
+        decoded_bytes = bytearray()
+        hexdigits = "0123456789abcdefABCDEF"
+        i = 0
+
+        while i < len(component):
+            char = component[i]
+
+            if char == "%":
+                if (
+                    i + 2 >= len(component)
+                    or component[i + 1] not in hexdigits
+                    or component[i + 2] not in hexdigits
+                ):
+                    raise ValueError("invalid percent escape")
+                decoded_bytes.append(int(component[i + 1 : i + 3], 16))
+                i += 3
+            elif char == "+":
+                decoded_bytes.append(ord(" "))
+                i += 1
+            else:
+                decoded_bytes.extend(char.encode("utf-8"))
+                i += 1
+
+        try:
+            return decoded_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("percent escapes are not valid UTF-8") from exc
+
+    parsed: dict[str, list[str]] = {}
+
+    for segment in query.split("&"):
+        if segment == "":
+            continue
+
+        if "=" in segment:
+            key_part, value_part = segment.split("=", 1)
+        else:
+            key_part, value_part = segment, ""
+
+        key = decode_component(key_part)
+        value = decode_component(value_part)
+        parsed.setdefault(key, []).append(value)
+
+    return parsed
+<<<END FILE>>>

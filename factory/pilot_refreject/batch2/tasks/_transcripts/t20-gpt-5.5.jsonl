@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.8, "call_site": "generate/t20-gpt-5.5", "prompt_tokens": 697, "completion_tokens": 1559, "total_tokens": 2256, "timestamp": "2026-07-14T17:39:39Z", "attempt": 0}

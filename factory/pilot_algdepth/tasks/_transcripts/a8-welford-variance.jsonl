@@ -1,0 +1,2 @@
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a8-welford-variance", "prompt_tokens": 2607, "completion_tokens": 6571, "total_tokens": 9178, "timestamp": "2026-07-14T18:37:25Z", "attempt": 1}
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a8-welford-variance", "prompt_tokens": 2607, "completion_tokens": 6137, "total_tokens": 8744, "timestamp": "2026-07-14T18:48:55Z", "attempt": 0}

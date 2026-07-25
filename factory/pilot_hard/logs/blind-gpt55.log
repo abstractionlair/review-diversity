@@ -1,0 +1,52 @@
+=== implement (blind/scratch): h1-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-claude-sonnet-4.6__gpt-5.5__20260714T172831: success
+=== implement (blind/scratch): h2-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-claude-sonnet-4.6__gpt-5.5__20260714T172856: success
+=== implement (blind/scratch): h1-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-gpt-5.5__gpt-5.5__20260714T172950: success
+=== implement (blind/scratch): h2-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-gpt-5.5__gpt-5.5__20260714T173012: success
+=== implement (blind/scratch): h3-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h3-gpt-5.5__gpt-5.5__20260714T173030: success
+=== implement (blind/scratch): h4-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: 1 failing, 13 passing
+  Iteration 2/6...
+  Iteration 2: all pass — done
+Run h4-gpt-5.5__gpt-5.5__20260714T173048: success
+=== blind/scratch trajectories done for openai/gpt-5.5
+=== implement (blind/seeded): h1-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-claude-sonnet-4.6__gpt-5.5__20260714T173133: success
+=== implement (blind/seeded): h2-claude-sonnet-4.6 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-claude-sonnet-4.6__gpt-5.5__20260714T173149: success
+=== implement (blind/seeded): h1-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h1-gpt-5.5__gpt-5.5__20260714T173202: success
+=== implement (blind/seeded): h2-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h2-gpt-5.5__gpt-5.5__20260714T173214: success
+=== implement (blind/seeded): h3-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h3-gpt-5.5__gpt-5.5__20260714T173243: success
+=== implement (blind/seeded): h4-gpt-5.5 x openai/gpt-5.5
+  Iteration 1/6...
+  Iteration 1: all pass — done
+Run h4-gpt-5.5__gpt-5.5__20260714T173259: success
+=== blind/seeded trajectories done for openai/gpt-5.5

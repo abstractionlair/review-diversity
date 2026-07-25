@@ -1,0 +1,141 @@
+<<<FILE: task.md>>>
+# Task: Normalize Unix-style paths
+
+Implement the following function in `solution.py`:
+
+```python
+def normalize_unix_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+The function must normalize a Unix-style path string using purely syntactic rules. It must not access the filesystem.
+
+## Behavioral requirements
+
+1. **Input validation**
+   - If `path` is not a `str`, raise `TypeError`.
+
+2. **Absolute vs. relative paths**
+   - A path is absolute if it begins with `/`.
+   - Otherwise, it is relative.
+   - An absolute result must begin with exactly one `/`.
+   - A relative result must not begin with `/`.
+
+3. **Slash handling**
+   - `/` is the only path separator.
+   - Multiple consecutive slashes are treated as a single separator.
+   - Trailing slashes are removed unless the normalized result is the root path `/`.
+   - A path consisting only of one or more slashes normalizes to `/`.
+
+4. **Empty relative path**
+   - The empty string `""` normalizes to `"."`.
+
+5. **Current-directory components**
+   - Empty components and components exactly equal to `"."` are ignored.
+   - If ignoring these components leaves an absolute path empty, return `/`.
+   - If ignoring these components leaves a relative path empty, return `"."`.
+
+6. **Parent-directory components**
+   - A component exactly equal to `".."` means parent directory.
+   - In an absolute path:
+     - `".."` removes the previous ordinary component if one exists.
+     - `".."` at the root has no effect; absolute paths cannot go above `/`.
+   - In a relative path:
+     - `".."` removes the previous ordinary component if one exists.
+     - Leading `".."` components are preserved.
+     - Excess `".."` components beyond removable ordinary components are preserved.
+   - If resolving `".."` leaves a relative path empty, return `"."`.
+
+7. **Ordinary components**
+   - Any component other than `""`, `"."`, or `".."` is ordinary and must be preserved exactly.
+   - For example, names such as `"..."`, `".hidden"`, and `"~"` are ordinary components.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_unix_path
+
+
+def test_rejects_non_string_input():
+    with pytest.raises(TypeError):
+        normalize_unix_path(["a", "b"])
+
+
+def test_empty_relative_path_normalizes_to_dot():
+    assert normalize_unix_path("") == "."
+
+
+def test_only_slashes_normalize_to_root():
+    assert normalize_unix_path("/") == "/"
+    assert normalize_unix_path("////") == "/"
+
+
+def test_repeated_and_trailing_slashes_are_collapsed():
+    assert normalize_unix_path("a//b///c/") == "a/b/c"
+
+
+def test_current_directory_components_are_ignored():
+    assert normalize_unix_path("./a/./b/.") == "a/b"
+
+
+def test_relative_parent_removes_previous_ordinary_component():
+    assert normalize_unix_path("a/b/../c") == "a/c"
+
+
+def test_relative_parent_resolution_can_leave_dot():
+    assert normalize_unix_path("a/b/../..") == "."
+
+
+def test_leading_and_excess_relative_parents_are_preserved():
+    assert normalize_unix_path("../../a") == "../../a"
+    assert normalize_unix_path("a/../../b") == "../b"
+
+
+def test_absolute_parent_at_root_is_ignored():
+    assert normalize_unix_path("/../a") == "/a"
+
+
+def test_absolute_parent_removes_previous_component():
+    assert normalize_unix_path("/a/b/../../c") == "/c"
+
+
+def test_dot_like_names_are_ordinary_components():
+    assert normalize_unix_path("./.../.hidden/~/..") == ".../.hidden"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def normalize_unix_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    is_absolute = path.startswith("/")
+    components = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if components:
+                    components.pop()
+            else:
+                if components and components[-1] != "..":
+                    components.pop()
+                else:
+                    components.append("..")
+        else:
+            components.append(component)
+
+    if is_absolute:
+        if not components:
+            return "/"
+        return "/" + "/".join(components)
+
+    if not components:
+        return "."
+    return "/".join(components)
+<<<END FILE>>>

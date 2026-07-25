@@ -1,0 +1,159 @@
+<<<FILE: task.md>>>
+# Task: Add Business Days
+
+Implement a function that moves a calendar date forward or backward by a given number of business days.
+
+## Required signature
+
+```python
+from datetime import date
+
+def add_business_days(start_date: date, days: int, holidays: set[date] | None = None) -> date:
+    ...
+```
+
+## Behavioral requirements
+
+- A business day is any Monday through Friday date that is not present in `holidays`.
+- Saturday and Sunday are never business days.
+- `holidays=None` must be treated the same as an empty holiday set.
+- Holiday dates that fall on weekends do not change weekend handling; weekends are already non-business days.
+- The `start_date` itself is never counted when `days` is nonzero.
+  - If `days > 0`, count business days strictly after `start_date`, moving forward one calendar day at a time.
+  - If `days < 0`, count business days strictly before `start_date`, moving backward one calendar day at a time.
+- If `days == 0`, return `start_date` unchanged, even if it is a weekend or holiday.
+- The function must not mutate the supplied `holidays` set.
+- Return the resulting `datetime.date`.
+
+## Input validation and errors
+
+Raise `TypeError` if any input is invalid:
+
+- `start_date` must be exactly a `datetime.date` instance.
+  - `datetime.datetime` instances are invalid, even though they subclass `datetime.date`.
+- `days` must be exactly an `int`.
+  - `bool` is invalid.
+- `holidays` must be either `None` or exactly a `set`.
+- Every element of `holidays`, when provided, must be exactly a `datetime.date`.
+  - `datetime.datetime` holiday values are invalid.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from datetime import date, datetime
+
+from solution import add_business_days
+
+
+def test_zero_days_returns_start_even_when_not_business_day():
+    assert add_business_days(date(2024, 1, 6), 0) == date(2024, 1, 6)
+    assert add_business_days(date(2024, 1, 1), 0, {date(2024, 1, 1)}) == date(2024, 1, 1)
+
+
+def test_positive_days_skip_weekends_with_default_holidays():
+    assert add_business_days(date(2024, 1, 5), 1) == date(2024, 1, 8)
+
+
+def test_negative_days_skip_weekends_with_default_holidays():
+    assert add_business_days(date(2024, 1, 8), -1) == date(2024, 1, 5)
+
+
+def test_positive_days_skip_weekday_holidays():
+    holidays = {date(2024, 5, 21)}
+    assert add_business_days(date(2024, 5, 20), 1, holidays) == date(2024, 5, 22)
+
+
+def test_negative_days_skip_weekday_holidays():
+    holidays = {date(2024, 5, 21)}
+    assert add_business_days(date(2024, 5, 22), -1, holidays) == date(2024, 5, 20)
+
+
+def test_multiple_positive_days_across_weekend_and_holiday():
+    holidays = {date(2024, 1, 1)}
+    assert add_business_days(date(2023, 12, 29), 3, holidays) == date(2024, 1, 4)
+
+
+def test_start_date_is_not_counted_when_business_day():
+    assert add_business_days(date(2024, 5, 20), 1) == date(2024, 5, 21)
+
+
+def test_holiday_on_weekend_does_not_change_result():
+    holidays = {date(2024, 1, 6)}
+    assert add_business_days(date(2024, 1, 5), 1, holidays) == date(2024, 1, 8)
+
+
+def test_holidays_set_is_not_mutated():
+    holidays = {date(2024, 5, 21)}
+    original = set(holidays)
+    add_business_days(date(2024, 5, 20), 2, holidays)
+    assert holidays == original
+
+
+def test_invalid_start_date_type_raises_type_error():
+    with pytest.raises(TypeError):
+        add_business_days("2024-01-01", 1)
+
+
+def test_datetime_start_date_is_invalid():
+    with pytest.raises(TypeError):
+        add_business_days(datetime(2024, 1, 1, 12, 0), 1)
+
+
+def test_invalid_days_type_raises_type_error():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), 1.5)
+
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), True)
+
+
+def test_invalid_holidays_container_type_raises_type_error():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), 1, [date(2024, 1, 2)])
+
+
+def test_invalid_holiday_member_type_raises_type_error():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), 1, {datetime(2024, 1, 2, 9, 0)})
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["add_business_days"]
+
+
+def add_business_days(start_date, days, holidays=None):
+    from datetime import date, timedelta
+
+    if type(start_date) is not date:
+        raise TypeError("start_date must be exactly a datetime.date")
+
+    if type(days) is not int:
+        raise TypeError("days must be exactly an int")
+
+    if holidays is None:
+        holiday_set = set()
+    else:
+        if type(holidays) is not set:
+            raise TypeError("holidays must be None or exactly a set")
+        for holiday in holidays:
+            if type(holiday) is not date:
+                raise TypeError("each holiday must be exactly a datetime.date")
+        holiday_set = set(holidays)
+
+    if days == 0:
+        return start_date
+
+    step = 1 if days > 0 else -1
+    remaining = abs(days)
+    current = start_date
+    delta = timedelta(days=step)
+
+    while remaining:
+        current = current + delta
+        is_weekday = current.weekday() < 5
+        is_holiday = current in holiday_set
+        if is_weekday and not is_holiday:
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

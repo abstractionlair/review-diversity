@@ -1,0 +1,10 @@
+{
+  "task_id": "h2-claude-sonnet-4.6",
+  "generator_model": "anthropic/claude-sonnet-4.6",
+  "temperature": 0.8,
+  "generated_at": "2026-07-14T16:16:19Z",
+  "gate": "pass",
+  "variant": "hard-seed-v0",
+  "isolated": true,
+  "allow_unisolated": false
+}

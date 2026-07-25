@@ -1,0 +1,735 @@
+<<<FILE: task.md>>>
+# Task: Dependency-aware workflow queue
+
+Implement a module `solution.py` exporting a single class named `WorkflowQueue`.
+
+`WorkflowQueue` is a small stateful scheduler for string task ids. Tasks can have priorities, earliest-available times, and dependencies on other tasks. Popping a task marks it as running; completing a running task can make dependent tasks ready.
+
+## Class and method signatures
+
+```python
+class WorkflowQueue:
+    def __init__(self):
+        ...
+
+    def add(self, task_id, *, priority=0, available_at=0, depends_on=()):
+        ...
+
+    def reschedule(self, task_id, *, priority=None, available_at=None):
+        ...
+
+    def peek_ready(self, now, limit=None):
+        ...
+
+    def pop_ready(self, now, limit=None):
+        ...
+
+    def complete(self, task_id):
+        ...
+
+    def cancel(self, task_id):
+        ...
+
+    def status(self, task_id):
+        ...
+```
+
+## Task ids and states
+
+Each task id must be a non-empty `str`.
+
+A task has one of these states:
+
+- `"pending"`: added but not popped, completed, or canceled
+- `"running"`: returned by `pop_ready` but not completed or canceled
+- `"completed"`: completed successfully
+- `"canceled"`: canceled directly or by cascade
+- `"unknown"`: returned only by `status()` for ids that have never been added
+
+Task ids are unique forever. You may not add a task id again after it has been added, even if the old task was completed or canceled.
+
+## `add(task_id, *, priority=0, available_at=0, depends_on=()) -> None`
+
+Adds a new pending task.
+
+- `task_id` must be a non-empty `str`; otherwise raise `ValueError`.
+- Duplicate `task_id` raises `ValueError`.
+- `priority` and `available_at` must be plain `int` values; otherwise raise `TypeError`.
+- `depends_on` is an iterable of non-empty string task ids.
+- Duplicate dependency ids are ignored, preserving their first occurrence.
+- A task may depend on ids that have not been added yet. Such dependencies block readiness until a task with that id is added and completed.
+- A task may depend on an already completed task.
+- A task may not depend on itself; raise `ValueError`.
+- A task may not depend on an already canceled task; raise `ValueError`.
+- Adding a task that would create a dependency cycle among known tasks raises `ValueError` and must leave the queue unchanged.
+
+## Readiness
+
+A task is ready at time `now` if all of these are true:
+
+1. Its state is `"pending"`.
+2. `available_at <= now`.
+3. Every dependency id exists in the queue.
+4. Every dependency task is `"completed"`.
+
+Unknown dependencies are blockers. Canceled dependencies also prevent readiness, though adding new dependencies on already canceled tasks is rejected.
+
+## Ready ordering
+
+Whenever ready tasks are returned, they must be ordered by:
+
+1. Higher `priority` first.
+2. For equal priority, lower `available_at` first.
+3. For equal priority and available time, original insertion order first.
+
+The original insertion order is assigned by the first successful `add()` call for a task and must never change. In particular, `reschedule()` must not change insertion order.
+
+## `peek_ready(now, limit=None) -> list[str]`
+
+Returns ready task ids at time `now` in ready ordering without changing task state.
+
+- `now` must be a plain `int`; otherwise raise `TypeError`.
+- `limit=None` returns all ready tasks.
+- `limit` must be `None` or a non-negative plain `int`; otherwise raise `TypeError` or `ValueError` as appropriate.
+- `limit=0` returns `[]`.
+
+## `pop_ready(now, limit=None) -> list[str]`
+
+Returns ready task ids using the same rules as `peek_ready`, then changes each returned task state from `"pending"` to `"running"`.
+
+The `now` and `limit` validation rules are the same as `peek_ready`.
+
+Running tasks are not returned by later `peek_ready()` or `pop_ready()` calls.
+
+## `complete(task_id) -> None`
+
+Marks a running task as completed.
+
+- Unknown `task_id` raises `KeyError`.
+- Completing a pending, completed, or canceled task raises `ValueError`.
+- Completing a task may make dependent pending tasks ready.
+
+## `reschedule(task_id, *, priority=None, available_at=None) -> None`
+
+Updates a pending task's priority and/or earliest-available time.
+
+- Unknown `task_id` raises `KeyError`.
+- Rescheduling a running, completed, or canceled task raises `ValueError`.
+- If `priority is not None`, it must be a plain `int`; otherwise raise `TypeError`.
+- If `available_at is not None`, it must be a plain `int`; otherwise raise `TypeError`.
+- Passing `None` for a field leaves that field unchanged.
+- Rescheduling must not change original insertion order.
+
+## `cancel(task_id) -> list[str]`
+
+Cancels a pending or running task and every pending/running task that directly or indirectly depends on it.
+
+- Unknown `task_id` raises `KeyError`.
+- Canceling a completed or already canceled task raises `ValueError`.
+- Completed tasks are never canceled by cascade.
+- The returned list contains the directly canceled `task_id` first, followed by the other newly canceled task ids in original insertion order.
+
+## `status(task_id) -> str`
+
+Returns the task's state string, or `"unknown"` if the id has never been added.
+
+- `task_id` must be a non-empty `str`; otherwise raise `ValueError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import WorkflowQueue
+
+
+def test_empty_queue_and_limit_zero():
+    q = WorkflowQueue()
+    assert q.status("missing") == "unknown"
+    assert q.peek_ready(0) == []
+    assert q.pop_ready(0) == []
+    q.add("a")
+    assert q.peek_ready(0, limit=0) == []
+    assert q.status("a") == "pending"
+
+
+def test_ready_order_uses_priority_time_then_insertion():
+    q = WorkflowQueue()
+    q.add("slow_high", priority=10, available_at=5)
+    q.add("early_low", priority=1, available_at=0)
+    q.add("early_high", priority=10, available_at=0)
+    q.add("same_as_early_high", priority=10, available_at=0)
+
+    assert q.peek_ready(0) == ["early_high", "same_as_early_high", "early_low"]
+    assert q.peek_ready(5) == [
+        "early_high",
+        "same_as_early_high",
+        "slow_high",
+        "early_low",
+    ]
+
+    assert q.pop_ready(5, limit=2) == ["early_high", "same_as_early_high"]
+    assert q.status("early_high") == "running"
+    assert q.status("same_as_early_high") == "running"
+    assert q.peek_ready(5) == ["slow_high", "early_low"]
+
+
+def test_pop_changes_state_and_complete_unlocks_dependents():
+    q = WorkflowQueue()
+    q.add("compile")
+    q.add("unit", depends_on=["compile"])
+    q.add("integration", depends_on=["unit"])
+
+    assert q.peek_ready(0) == ["compile"]
+    assert q.pop_ready(0) == ["compile"]
+    assert q.peek_ready(0) == []
+
+    q.complete("compile")
+    assert q.status("compile") == "completed"
+    assert q.peek_ready(0) == ["unit"]
+
+    assert q.pop_ready(0) == ["unit"]
+    q.complete("unit")
+    assert q.peek_ready(0) == ["integration"]
+
+
+def test_unknown_dependency_blocks_until_added_and_completed():
+    q = WorkflowQueue()
+    q.add("deploy", depends_on=["package"])
+    assert q.peek_ready(100) == []
+
+    q.add("package", priority=5)
+    assert q.peek_ready(100) == ["package"]
+
+    assert q.pop_ready(100) == ["package"]
+    q.complete("package")
+    assert q.peek_ready(100) == ["deploy"]
+
+
+def test_reschedule_preserves_original_insertion_tie_breaker():
+    q = WorkflowQueue()
+    q.add("a", priority=0)
+    q.add("b", priority=1)
+    q.add("c", priority=1)
+
+    q.reschedule("a", priority=1)
+
+    assert q.peek_ready(0) == ["a", "b", "c"]
+    assert q.pop_ready(0, limit=1) == ["a"]
+    assert q.peek_ready(0) == ["b", "c"]
+
+
+def test_reschedule_changes_readiness_and_priority_without_state_change():
+    q = WorkflowQueue()
+    q.add("a", priority=5, available_at=10)
+    q.add("b", priority=1, available_at=0)
+
+    assert q.peek_ready(0) == ["b"]
+    q.reschedule("a", priority=0, available_at=0)
+    assert q.status("a") == "pending"
+    assert q.peek_ready(0) == ["b", "a"]
+
+    assert q.pop_ready(0, limit=1) == ["b"]
+    q.reschedule("a", priority=3)
+    assert q.peek_ready(0) == ["a"]
+
+
+def test_pop_limit_marks_only_returned_tasks_running():
+    q = WorkflowQueue()
+    q.add("a", priority=1)
+    q.add("b", priority=3)
+    q.add("c", priority=2)
+
+    assert q.pop_ready(0, limit=2) == ["b", "c"]
+    assert q.status("b") == "running"
+    assert q.status("c") == "running"
+    assert q.status("a") == "pending"
+    assert q.peek_ready(0) == ["a"]
+
+
+def test_cancel_cascades_through_pending_dependents_in_insertion_order():
+    q = WorkflowQueue()
+    q.add("root")
+    q.add("child1", depends_on=["root"])
+    q.add("grandchild", depends_on=["child1"])
+    q.add("child2", depends_on=["root"])
+    q.add("independent")
+
+    assert q.cancel("root") == ["root", "child1", "grandchild", "child2"]
+    assert q.status("root") == "canceled"
+    assert q.status("child1") == "canceled"
+    assert q.status("grandchild") == "canceled"
+    assert q.status("child2") == "canceled"
+    assert q.peek_ready(0) == ["independent"]
+
+
+def test_cancel_running_task_cascades_to_dependents():
+    q = WorkflowQueue()
+    q.add("provider")
+    q.add("consumer", depends_on=["provider"])
+    q.add("other")
+
+    assert q.pop_ready(0, limit=1) == ["provider"]
+    assert q.cancel("provider") == ["provider", "consumer"]
+    assert q.status("provider") == "canceled"
+    assert q.status("consumer") == "canceled"
+    assert q.peek_ready(0) == ["other"]
+
+
+def test_cancel_late_added_dependency_returns_root_first():
+    q = WorkflowQueue()
+    q.add("late_user", depends_on=["provider"])
+    q.add("provider")
+
+    assert q.cancel("provider") == ["provider", "late_user"]
+    assert q.status("provider") == "canceled"
+    assert q.status("late_user") == "canceled"
+
+
+def test_duplicate_dependencies_and_completed_dependencies():
+    q = WorkflowQueue()
+    q.add("base")
+    assert q.pop_ready(0) == ["base"]
+    q.complete("base")
+
+    q.add("child", depends_on=["base", "base"])
+    assert q.peek_ready(0) == ["child"]
+
+
+def test_cycle_rejection_leaves_queue_usable():
+    q = WorkflowQueue()
+    q.add("a", depends_on=["b"])
+
+    with pytest.raises(ValueError):
+        q.add("b", depends_on=["a"])
+
+    assert q.status("b") == "unknown"
+    q.add("b")
+    assert q.peek_ready(0) == ["b"]
+    assert q.pop_ready(0) == ["b"]
+    q.complete("b")
+    assert q.peek_ready(0) == ["a"]
+
+    with pytest.raises(ValueError):
+        q.add("self", depends_on=["self"])
+
+
+def test_error_paths_for_unknown_duplicate_and_wrong_state_operations():
+    q = WorkflowQueue()
+    q.add("a")
+
+    with pytest.raises(ValueError):
+        q.add("a")
+    with pytest.raises(KeyError):
+        q.complete("missing")
+    with pytest.raises(KeyError):
+        q.reschedule("missing", priority=2)
+    with pytest.raises(KeyError):
+        q.cancel("missing")
+    with pytest.raises(ValueError):
+        q.complete("a")
+
+    assert q.pop_ready(0) == ["a"]
+
+    with pytest.raises(ValueError):
+        q.reschedule("a", priority=2)
+
+    q.complete("a")
+
+    with pytest.raises(ValueError):
+        q.cancel("a")
+    with pytest.raises(ValueError):
+        q.complete("a")
+
+
+def test_validation_for_times_limits_and_canceled_dependencies():
+    q = WorkflowQueue()
+
+    with pytest.raises(TypeError):
+        q.add("bad_priority", priority=1.5)
+    with pytest.raises(TypeError):
+        q.add("bad_time", available_at="0")
+
+    q.add("a")
+    assert q.cancel("a") == ["a"]
+
+    with pytest.raises(ValueError):
+        q.add("b", depends_on=["a"])
+
+    q.add("c")
+    with pytest.raises(TypeError):
+        q.peek_ready("0")
+    with pytest.raises(ValueError):
+        q.peek_ready(0, limit=-1)
+    with pytest.raises(TypeError):
+        q.pop_ready(0, limit=1.2)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+class WorkflowQueue:
+    def __init__(self):
+        self._tasks = {}
+        self._next_order = 0
+
+    def add(self, task_id, *, priority=0, available_at=0, depends_on=()):
+        self._validate_task_id(task_id)
+        if task_id in self._tasks:
+            raise ValueError("duplicate task id")
+        self._validate_int(priority, "priority")
+        self._validate_int(available_at, "available_at")
+        deps = self._clean_dependencies(depends_on)
+        if task_id in deps:
+            raise ValueError("task cannot depend on itself")
+        for dep in deps:
+            record = self._tasks.get(dep)
+            if record is not None and record["state"] == "canceled":
+                raise ValueError("dependency is canceled")
+        graph = {}
+        for existing_id, record in self._tasks.items():
+            graph[existing_id] = list(record["deps"])
+        graph[task_id] = list(deps)
+        if self._has_cycle_from(task_id, graph):
+            raise ValueError("dependency cycle")
+        self._tasks[task_id] = {
+            "priority": priority,
+            "available_at": available_at,
+            "deps": deps,
+            "state": "pending",
+            "order": self._next_order,
+        }
+        self._next_order += 1
+
+    def reschedule(self, task_id, *, priority=None, available_at=None):
+        record = self._require_known(task_id)
+        if record["state"] != "pending":
+            raise ValueError("only pending tasks can be rescheduled")
+        if priority is not None:
+            self._validate_int(priority, "priority")
+            record["priority"] = priority
+        if available_at is not None:
+            self._validate_int(available_at, "available_at")
+            record["available_at"] = available_at
+
+    def peek_ready(self, now, limit=None):
+        self._validate_int(now, "now")
+        count = self._normalize_limit(limit)
+        ready = self._ready_ids(now)
+        if count is None:
+            return ready
+        return ready[:count]
+
+    def pop_ready(self, now, limit=None):
+        self._validate_int(now, "now")
+        count = self._normalize_limit(limit)
+        ready = self._ready_ids(now)
+        if count is not None:
+            ready = ready[:count]
+        for task_id in ready:
+            self._tasks[task_id]["state"] = "running"
+        return ready
+
+    def complete(self, task_id):
+        record = self._require_known(task_id)
+        if record["state"] != "running":
+            raise ValueError("only running tasks can be completed")
+        record["state"] = "completed"
+
+    def cancel(self, task_id):
+        record = self._require_known(task_id)
+        if record["state"] not in ("pending", "running"):
+            raise ValueError("only pending or running tasks can be canceled")
+        affected = {task_id}
+        changed = True
+        while changed:
+            changed = False
+            for other_id, other in self._tasks.items():
+                if other_id in affected:
+                    continue
+                if other["state"] not in ("pending", "running"):
+                    continue
+                for dep in other["deps"]:
+                    if dep in affected:
+                        affected.add(other_id)
+                        changed = True
+                        break
+        rest = [item for item in affected if item != task_id]
+        rest.sort(key=lambda item: self._tasks[item]["order"])
+        ordered = [task_id] + rest
+        for item in ordered:
+            self._tasks[item]["state"] = "canceled"
+        return ordered
+
+    def status(self, task_id):
+        self._validate_task_id(task_id)
+        record = self._tasks.get(task_id)
+        if record is None:
+            return "unknown"
+        return record["state"]
+
+    def _ready_ids(self, now):
+        ready = []
+        for task_id, record in self._tasks.items():
+            if self._is_ready_record(record, now):
+                ready.append(task_id)
+        ready.sort(key=self._sort_key)
+        return ready
+
+    def _is_ready_record(self, record, now):
+        if record["state"] != "pending":
+            return False
+        if record["available_at"] > now:
+            return False
+        for dep in record["deps"]:
+            dep_record = self._tasks.get(dep)
+            if dep_record is None:
+                return False
+            if dep_record["state"] != "completed":
+                return False
+        return True
+
+    def _sort_key(self, task_id):
+        record = self._tasks[task_id]
+        return (-record["priority"], record["available_at"], record["order"])
+
+    def _require_known(self, task_id):
+        self._validate_task_id(task_id)
+        try:
+            return self._tasks[task_id]
+        except KeyError:
+            raise KeyError(task_id)
+
+    def _validate_task_id(self, task_id):
+        if not isinstance(task_id, str) or task_id == "":
+            raise ValueError("task id must be a non-empty string")
+
+    def _validate_int(self, value, name):
+        if type(value) is not int:
+            raise TypeError(name + " must be an int")
+
+    def _normalize_limit(self, limit):
+        if limit is None:
+            return None
+        self._validate_int(limit, "limit")
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+        return limit
+
+    def _clean_dependencies(self, depends_on):
+        result = []
+        seen = set()
+        try:
+            iterator = iter(depends_on)
+        except TypeError:
+            raise TypeError("depends_on must be iterable")
+        for dep in iterator:
+            if not isinstance(dep, str) or dep == "":
+                raise ValueError("dependency ids must be non-empty strings")
+            if dep not in seen:
+                seen.add(dep)
+                result.append(dep)
+        return tuple(result)
+
+    def _has_cycle_from(self, start, graph):
+        visiting = set()
+        visited = set()
+
+        def visit(node):
+            if node in visiting:
+                return True
+            if node in visited:
+                return False
+            visiting.add(node)
+            for dep in graph.get(node, ()):
+                if dep in graph and visit(dep):
+                    return True
+            visiting.remove(node)
+            visited.add(node)
+            return False
+
+        return visit(start)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+class WorkflowQueue:
+    def __init__(self):
+        self._tasks = {}
+        self._next_order = 0
+
+    def add(self, task_id, *, priority=0, available_at=0, depends_on=()):
+        self._validate_task_id(task_id)
+        if task_id in self._tasks:
+            raise ValueError("duplicate task id")
+        self._validate_int(priority, "priority")
+        self._validate_int(available_at, "available_at")
+        deps = self._clean_dependencies(depends_on)
+        if task_id in deps:
+            raise ValueError("task cannot depend on itself")
+        for dep in deps:
+            record = self._tasks.get(dep)
+            if record is not None and record["state"] == "canceled":
+                raise ValueError("dependency is canceled")
+        graph = {}
+        for existing_id, record in self._tasks.items():
+            graph[existing_id] = list(record["deps"])
+        graph[task_id] = list(deps)
+        if self._has_cycle_from(task_id, graph):
+            raise ValueError("dependency cycle")
+        self._tasks[task_id] = {
+            "priority": priority,
+            "available_at": available_at,
+            "deps": deps,
+            "state": "pending",
+            "order": self._next_order,
+        }
+        self._next_order += 1
+
+    def reschedule(self, task_id, *, priority=None, available_at=None):
+        record = self._require_known(task_id)
+        if record["state"] != "pending":
+            raise ValueError("only pending tasks can be rescheduled")
+        if priority is not None:
+            self._validate_int(priority, "priority")
+            record["priority"] = priority
+        if available_at is not None:
+            self._validate_int(available_at, "available_at")
+            record["available_at"] = available_at
+        record["order"] = self._next_order
+        self._next_order += 1
+
+    def peek_ready(self, now, limit=None):
+        self._validate_int(now, "now")
+        count = self._normalize_limit(limit)
+        ready = self._ready_ids(now)
+        if count is None:
+            return ready
+        return ready[:count]
+
+    def pop_ready(self, now, limit=None):
+        self._validate_int(now, "now")
+        count = self._normalize_limit(limit)
+        ready = self._ready_ids(now)
+        if count is not None:
+            ready = ready[:count]
+        for task_id in ready:
+            self._tasks[task_id]["state"] = "running"
+        return ready
+
+    def complete(self, task_id):
+        record = self._require_known(task_id)
+        if record["state"] != "running":
+            raise ValueError("only running tasks can be completed")
+        record["state"] = "completed"
+
+    def cancel(self, task_id):
+        record = self._require_known(task_id)
+        if record["state"] not in ("pending", "running"):
+            raise ValueError("only pending or running tasks can be canceled")
+        affected = {task_id}
+        changed = True
+        while changed:
+            changed = False
+            for other_id, other in self._tasks.items():
+                if other_id in affected:
+                    continue
+                if other["state"] not in ("pending", "running"):
+                    continue
+                for dep in other["deps"]:
+                    if dep in affected:
+                        affected.add(other_id)
+                        changed = True
+                        break
+        rest = [item for item in affected if item != task_id]
+        rest.sort(key=lambda item: self._tasks[item]["order"])
+        ordered = [task_id] + rest
+        for item in ordered:
+            self._tasks[item]["state"] = "canceled"
+        return ordered
+
+    def status(self, task_id):
+        self._validate_task_id(task_id)
+        record = self._tasks.get(task_id)
+        if record is None:
+            return "unknown"
+        return record["state"]
+
+    def _ready_ids(self, now):
+        ready = []
+        for task_id, record in self._tasks.items():
+            if self._is_ready_record(record, now):
+                ready.append(task_id)
+        ready.sort(key=self._sort_key)
+        return ready
+
+    def _is_ready_record(self, record, now):
+        if record["state"] != "pending":
+            return False
+        if record["available_at"] > now:
+            return False
+        for dep in record["deps"]:
+            dep_record = self._tasks.get(dep)
+            if dep_record is None:
+                return False
+            if dep_record["state"] != "completed":
+                return False
+        return True
+
+    def _sort_key(self, task_id):
+        record = self._tasks[task_id]
+        return (-record["priority"], record["available_at"], record["order"])
+
+    def _require_known(self, task_id):
+        self._validate_task_id(task_id)
+        try:
+            return self._tasks[task_id]
+        except KeyError:
+            raise KeyError(task_id)
+
+    def _validate_task_id(self, task_id):
+        if not isinstance(task_id, str) or task_id == "":
+            raise ValueError("task id must be a non-empty string")
+
+    def _validate_int(self, value, name):
+        if type(value) is not int:
+            raise TypeError(name + " must be an int")
+
+    def _normalize_limit(self, limit):
+        if limit is None:
+            return None
+        self._validate_int(limit, "limit")
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+        return limit
+
+    def _clean_dependencies(self, depends_on):
+        result = []
+        seen = set()
+        try:
+            iterator = iter(depends_on)
+        except TypeError:
+            raise TypeError("depends_on must be iterable")
+        for dep in iterator:
+            if not isinstance(dep, str) or dep == "":
+                raise ValueError("dependency ids must be non-empty strings")
+            if dep not in seen:
+                seen.add(dep)
+                result.append(dep)
+        return tuple(result)
+
+    def _has_cycle_from(self, start, graph):
+        visiting = set()
+        visited = set()
+
+        def visit(node):
+            if node in visiting:
+                return True
+            if node in visited:
+                return False
+            visiting.add(node)
+            for dep in graph.get(node, ()):
+                if dep in graph and visit(dep):
+                    return True
+            visiting.remove(node)
+            visited.add(node)
+            return False
+
+        return visit(start)
+<<<END FILE>>>

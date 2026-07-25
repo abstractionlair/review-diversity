@@ -1,0 +1,8 @@
+{
+  "task_id": "a3-weighted-interval-dp",
+  "category": "interval",
+  "rejected_at": "2026-07-14T18:42:11Z",
+  "reason": "gate2_fail: suite failed against reference (rvals) == 7\nE   assert 9 == 7\nE    +  where 9 = max_value_schedule([(1, 10, 5), (2, 6, 7), (3, 4, 6), (4, 9, 3)])\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_all_mutually_overlapping_selects_best_value\n1 failed, 12 passed in 0.04s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

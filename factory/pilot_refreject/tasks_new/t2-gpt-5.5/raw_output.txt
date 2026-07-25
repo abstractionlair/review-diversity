@@ -1,0 +1,176 @@
+<<<FILE: task.md>>>
+# Task: Add calendar months to an ISO date
+
+Implement a function:
+
+```python
+def add_months(date_string: str, months: int) -> str:
+    ...
+```
+
+The function returns the calendar date obtained by adding `months` months to `date_string`.
+
+## Behavioral requirements
+
+- `date_string` must be a string in the exact format `"YYYY-MM-DD"`:
+  - exactly 10 characters long,
+  - hyphens at positions 4 and 7,
+  - four decimal digits for the year, two for the month, and two for the day.
+- The date must be a valid Gregorian calendar date with year from `0001` through `9999`.
+  - Invalid dates such as `"2023-02-29"` or year `"0000"` are rejected.
+  - Non-zero-padded dates such as `"2023-1-05"` are rejected.
+- `months` must be an `int`.
+  - `bool` values are not accepted, even though `bool` is a subclass of `int`.
+- Positive, zero, and negative month offsets are supported.
+- Adding months preserves the original day of month when that day exists in the target month.
+  - Example: `"2023-05-10"` plus `2` months is `"2023-07-10"`.
+- If the original day does not exist in the target month, clamp the day to the last day of the target month.
+  - Example: `"2023-01-31"` plus `1` month is `"2023-02-28"`.
+  - Example: `"2024-01-31"` plus `1` month is `"2024-02-29"`.
+- Month addition is computed directly from the original date, not by applying one-month steps repeatedly.
+  - Example: `"2023-01-31"` plus `2` months is `"2023-03-31"`, not `"2023-03-28"`.
+- The result must also have a year from `0001` through `9999`.
+- Return the result as an exact zero-padded `"YYYY-MM-DD"` string.
+
+## Error behavior
+
+- Raise `TypeError` if `date_string` is not a `str`.
+- Raise `TypeError` if `months` is not an `int`, or if `months` is a `bool`.
+- Raise `ValueError` if `date_string` is not in the exact required format.
+- Raise `ValueError` if `date_string` is in the required format but is not a valid Gregorian date.
+- Raise `ValueError` if adding `months` would produce a date with a year outside `0001` through `9999`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import add_months
+
+
+def test_preserves_day_when_target_month_has_day():
+    assert add_months("2023-05-10", 2) == "2023-07-10"
+
+
+def test_clamps_to_last_day_of_shorter_non_leap_february():
+    assert add_months("2023-01-31", 1) == "2023-02-28"
+
+
+def test_clamps_to_last_day_of_leap_february():
+    assert add_months("2024-01-31", 1) == "2024-02-29"
+
+
+def test_addition_is_direct_not_iterative():
+    assert add_months("2023-01-31", 2) == "2023-03-31"
+
+
+def test_supports_negative_months_with_clamping():
+    assert add_months("2023-03-31", -1) == "2023-02-28"
+
+
+def test_crosses_year_boundary_forward():
+    assert add_months("2023-12-15", 2) == "2024-02-15"
+
+
+def test_zero_months_returns_same_valid_date():
+    assert add_months("0001-01-01", 0) == "0001-01-01"
+
+
+def test_rejects_non_zero_padded_format():
+    with pytest.raises(ValueError):
+        add_months("2023-1-05", 1)
+
+
+def test_rejects_invalid_calendar_date():
+    with pytest.raises(ValueError):
+        add_months("2023-02-29", 1)
+
+
+def test_rejects_non_string_date():
+    with pytest.raises(TypeError):
+        add_months(20230101, 1)
+
+
+def test_rejects_bool_months():
+    with pytest.raises(TypeError):
+        add_months("2023-01-01", True)
+
+
+def test_rejects_non_integer_months():
+    with pytest.raises(TypeError):
+        add_months("2023-01-01", 1.5)
+
+
+def test_rejects_result_before_year_one():
+    with pytest.raises(ValueError):
+        add_months("0001-01-31", -1)
+
+
+def test_rejects_result_after_year_9999():
+    with pytest.raises(ValueError):
+        add_months("9999-12-01", 1)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["add_months"]
+
+
+def add_months(date_string: str, months: int) -> str:
+    if not isinstance(date_string, str):
+        raise TypeError("date_string must be a str")
+    if isinstance(months, bool) or not isinstance(months, int):
+        raise TypeError("months must be an int")
+
+    year, month, day = _parse_iso_date(date_string)
+
+    month_index = (year - 1) * 12 + (month - 1) + months
+    min_index = 0
+    max_index = (9999 - 1) * 12 + 11
+
+    if month_index < min_index or month_index > max_index:
+        raise ValueError("resulting year is outside 0001..9999")
+
+    target_year = month_index // 12 + 1
+    target_month = month_index % 12 + 1
+    target_day = min(day, _days_in_month(target_year, target_month))
+
+    return f"{target_year:04d}-{target_month:02d}-{target_day:02d}"
+
+
+def _parse_iso_date(date_string: str) -> tuple[int, int, int]:
+    if (
+        len(date_string) != 10
+        or date_string[4] != "-"
+        or date_string[7] != "-"
+        or not date_string[:4].isdigit()
+        or not date_string[5:7].isdigit()
+        or not date_string[8:10].isdigit()
+    ):
+        raise ValueError("date_string must be in exact YYYY-MM-DD format")
+
+    year = int(date_string[:4])
+    month = int(date_string[5:7])
+    day = int(date_string[8:10])
+
+    if year < 1 or year > 9999:
+        raise ValueError("year must be in 0001..9999")
+    if month < 1 or month > 12:
+        raise ValueError("month must be in 01..12")
+
+    max_day = _days_in_month(year, month)
+    if day < 1 or day > max_day:
+        raise ValueError("invalid day for month")
+
+    return year, month, day
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 2:
+        return 29 if _is_leap_year(year) else 28
+    if month in (4, 6, 9, 11):
+        return 30
+    return 31
+
+
+def _is_leap_year(year: int) -> bool:
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+<<<END FILE>>>

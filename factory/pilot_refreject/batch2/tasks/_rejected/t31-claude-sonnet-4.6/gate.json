@@ -1,0 +1,7 @@
+{
+  "task_id": "t31-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T17:40:38Z",
+  "reason": "gate2_fail: suite failed against reference (raise ValueError(\nE   ValueError: Invalid RLE encoded string: count at position 0 has no following character\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_decode_digit_characters - ValueError: Invalid...\n1 failed, 14 passed in 0.05s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

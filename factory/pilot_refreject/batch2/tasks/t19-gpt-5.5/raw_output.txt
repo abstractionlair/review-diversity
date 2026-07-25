@@ -1,0 +1,139 @@
+<<<FILE: task.md>>>
+# Task: Normalize POSIX-style paths
+
+Implement the following function in Python:
+
+```python
+def normalize_posix_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Description
+
+`normalize_posix_path` must normalize a POSIX-style path string using `/` as the only path separator. The function should perform purely textual normalization; it must not access the filesystem and must not interpret symlinks, home directories, environment variables, or platform-specific path rules.
+
+## Behavioral requirements
+
+- If `path` is not a `str`, raise `TypeError`.
+- An input path is absolute if and only if it starts with `/`.
+- Consecutive slashes are treated as a single separator.
+  - Example: `"a//b"` normalizes like `"a/b"`.
+- A trailing slash is removed unless the normalized result is the absolute root path `"/"`.
+  - Example: `"a/b/"` becomes `"a/b"`.
+- Empty path components caused by leading, trailing, or repeated slashes are ignored.
+- A `"."` component is ignored.
+- A `".."` component means “parent directory” and is handled as follows:
+  - In an absolute path, `".."` removes the previous normal component if one exists.
+  - In an absolute path, `".."` at the root is ignored; normalization must never go above `/`.
+  - In a relative path, `".."` removes the previous normal component if one exists.
+  - In a relative path, if there is no previous normal component to remove, the `".."` component is preserved.
+  - In a relative path, if the previous preserved component is also `".."`, another `".."` is preserved.
+- Components other than `""`, `"."`, and `".."` are ordinary path components and must be preserved exactly.
+  - For example, `"..."`, `"..hidden"`, and `"a.b"` are ordinary component names.
+- If the normalized absolute path has no components, return `"/"`.
+- If the normalized relative path has no components, return `"."`.
+- The empty string `""` is a relative path with no components, so it must normalize to `"."`.
+
+## Examples
+
+```python
+normalize_posix_path("") == "."
+normalize_posix_path("/") == "/"
+normalize_posix_path("a//b/./c/") == "a/b/c"
+normalize_posix_path("/a/b/../../..") == "/"
+normalize_posix_path("../a/./b/..") == "../a"
+normalize_posix_path("a/../../b") == "../b"
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_posix_path
+
+
+def test_rejects_non_string_input():
+    with pytest.raises(TypeError):
+        normalize_posix_path(123)
+
+
+def test_empty_string_normalizes_to_current_directory():
+    assert normalize_posix_path("") == "."
+
+
+def test_root_and_repeated_root_slashes_normalize_to_single_root():
+    assert normalize_posix_path("/") == "/"
+    assert normalize_posix_path("////") == "/"
+
+
+def test_ignores_current_directory_components_and_repeated_slashes():
+    assert normalize_posix_path("a//./b///c/.") == "a/b/c"
+
+
+def test_removes_trailing_slash_from_non_root_result():
+    assert normalize_posix_path("/a/b/") == "/a/b"
+    assert normalize_posix_path("a/b/") == "a/b"
+
+
+def test_absolute_parent_components_cannot_go_above_root():
+    assert normalize_posix_path("/a/b/../../..") == "/"
+
+
+def test_absolute_parent_components_remove_previous_normal_components():
+    assert normalize_posix_path("/a/b/../c") == "/a/c"
+
+
+def test_relative_parent_components_are_preserved_when_unmatched():
+    assert normalize_posix_path("../../a") == "../../a"
+
+
+def test_relative_parent_components_cancel_previous_normal_components():
+    assert normalize_posix_path("a/b/../c") == "a/c"
+
+
+def test_relative_path_with_mixed_unmatched_and_matched_parents():
+    assert normalize_posix_path("a/../../b") == "../b"
+
+
+def test_only_dot_components_in_relative_path_return_current_directory():
+    assert normalize_posix_path("././.") == "."
+
+
+def test_ordinary_components_resembling_dots_are_preserved():
+    assert normalize_posix_path("/.../..hidden/../a.b") == "/.../a.b"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+__all__ = ["normalize_posix_path"]
+
+
+def normalize_posix_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        return "/" + "/".join(parts) if parts else "/"
+
+    return "/".join(parts) if parts else "."
+<<<END FILE>>>

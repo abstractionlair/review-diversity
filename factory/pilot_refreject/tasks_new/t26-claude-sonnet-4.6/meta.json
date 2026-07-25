@@ -1,0 +1,9 @@
+{
+  "task_id": "t26-claude-sonnet-4.6",
+  "generator_model": "anthropic/claude-sonnet-4.6",
+  "temperature": 0.8,
+  "generated_at": "2026-07-14T16:47:00Z",
+  "gate": "pass",
+  "isolated": true,
+  "allow_unisolated": false
+}

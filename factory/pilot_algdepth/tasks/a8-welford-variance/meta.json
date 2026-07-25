@@ -1,0 +1,11 @@
+{
+  "task_id": "a8-welford-variance",
+  "category": "numeric",
+  "generator_model": "openai/gpt-5.5",
+  "temperature": 0.6,
+  "generated_at": "2026-07-14T18:50:24Z",
+  "gate": "pass",
+  "variant": "algdepth-v0",
+  "isolated": true,
+  "allow_unisolated": false
+}

@@ -1,0 +1,26 @@
+diff --git a/solution.py b/solution.py
+index 257df31..f54f9d3 100644
+--- a/solution.py
++++ b/solution.py
+@@ -50,11 +50,7 @@ class WorkflowQueue:
+         return tuple(deps)
+ 
+     def _would_create_cycle(self, task_id, deps):
+-        known_deps = [dep for dep in deps if dep in self._tasks]
+-        if not known_deps:
+-            return False
+-
+-        stack = list(known_deps)
++        stack = [dep for dep in deps if dep in self._tasks]
+         seen = set()
+ 
+         while stack:
+@@ -70,6 +66,8 @@ class WorkflowQueue:
+                 continue
+ 
+             for dep in record["deps"]:
++                if dep == task_id:
++                    return True
+                 if dep in self._tasks:
+                     stack.append(dep)
+ 

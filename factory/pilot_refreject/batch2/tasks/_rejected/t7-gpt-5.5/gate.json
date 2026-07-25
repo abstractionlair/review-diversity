@@ -1,0 +1,7 @@
+{
+  "task_id": "t7-gpt-5.5",
+  "rejected_at": "2026-07-14T17:29:01Z",
+  "reason": "gate2_fail: suite failed against reference (on(\"1m 2m 30s\") == 180\nE   AssertionError: assert 210 == 180\nE    +  where 210 = parse_duration('1m 2m 30s')\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_repeated_units_are_summed - AssertionError: a...\n1 failed, 17 passed in 0.03s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

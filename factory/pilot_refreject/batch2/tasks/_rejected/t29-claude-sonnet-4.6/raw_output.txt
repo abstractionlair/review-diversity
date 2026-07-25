@@ -1,0 +1,276 @@
+<<<FILE: task.md>>>
+# Task: Interval Merge and Query
+
+## Overview
+
+Implement a class `IntervalSet` that maintains a collection of integer intervals and supports merging overlapping/adjacent intervals, as well as point and interval containment queries.
+
+## Class Signature
+
+```python
+class IntervalSet:
+    def __init__(self):
+        ...
+
+    def add(self, lo: int, hi: int) -> None:
+        ...
+
+    def intervals(self) -> list[tuple[int, int]]:
+        ...
+
+    def contains_point(self, x: int) -> bool:
+        ...
+
+    def contains_interval(self, lo: int, hi: int) -> bool:
+        ...
+
+    def total_length(self) -> int:
+        ...
+```
+
+## Description
+
+An `IntervalSet` stores a set of closed integer intervals `[lo, hi]` (where `lo <= hi`). Internally it always maintains a **canonical** representation: a sorted list of **non-overlapping, non-adjacent** intervals.
+
+### `add(lo, hi)`
+
+Adds the closed interval `[lo, hi]` to the set. After the operation the internal representation must remain canonical (sorted, non-overlapping, non-adjacent).
+
+Two intervals are considered **adjacent** if one ends exactly one before the other begins (e.g., `[1, 3]` and `[4, 6]` are adjacent and must be merged into `[1, 6]`).
+
+Two intervals **overlap** if they share at least one point.
+
+### `intervals()`
+
+Returns a list of `(lo, hi)` tuples representing the current canonical intervals, sorted in ascending order by `lo`.
+
+### `contains_point(x)`
+
+Returns `True` if the integer `x` is covered by any interval in the set, `False` otherwise.
+
+### `contains_interval(lo, hi)`
+
+Returns `True` if the entire closed interval `[lo, hi]` is covered by a single interval in the set, `False` otherwise. A single stored interval must cover `[lo, hi]` completely.
+
+### `total_length()`
+
+Returns the total number of integers covered by all intervals. For a single interval `[lo, hi]` this is `hi - lo + 1`.
+
+## Behavioral Requirements
+
+1. A freshly constructed `IntervalSet` has no intervals: `intervals()` returns `[]`, `total_length()` returns `0`.
+2. Adding a single interval `[lo, hi]` results in exactly one interval.
+3. Adding the same interval twice results in exactly one interval (idempotent).
+4. Two **overlapping** intervals are merged into their union. E.g., adding `[1, 5]` then `[3, 8]` yields `[(1, 8)]`.
+5. Two **adjacent** intervals (gap of exactly 1) are merged. E.g., adding `[1, 3]` then `[4, 6]` yields `[(1, 6)]`.
+6. Two intervals with a gap of 2 or more are **not** merged. E.g., `[1, 3]` and `[5, 7]` remain separate: `[(1, 3), (5, 7)]`.
+7. A new interval that spans multiple existing intervals merges all of them into one.
+8. Intervals are always returned sorted by their lower bound.
+9. `contains_point(x)` returns `True` if and only if `x` falls within at least one stored interval.
+10. `contains_interval(lo, hi)` returns `True` if and only if there exists a **single** stored interval `[a, b]` such that `a <= lo` and `hi <= b`. It does NOT return `True` when the query interval is covered by multiple stored intervals combined.
+11. `total_length()` returns the sum of `(hi - lo + 1)` for each stored interval.
+12. `add(lo, hi)` raises `ValueError` if `lo > hi`.
+13. `contains_interval(lo, hi)` raises `ValueError` if `lo > hi`.
+14. Adding an interval that is completely contained within an existing interval leaves the set unchanged.
+15. A single-point interval `[x, x]` is valid and has length 1.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+from solution import IntervalSet
+
+
+def test_empty_initial_state():
+    s = IntervalSet()
+    assert s.intervals() == []
+    assert s.total_length() == 0
+
+
+def test_add_single_interval():
+    s = IntervalSet()
+    s.add(2, 5)
+    assert s.intervals() == [(2, 5)]
+    assert s.total_length() == 4
+
+
+def test_add_same_interval_twice_idempotent():
+    s = IntervalSet()
+    s.add(1, 10)
+    s.add(1, 10)
+    assert s.intervals() == [(1, 10)]
+    assert s.total_length() == 10
+
+
+def test_overlapping_intervals_merged():
+    s = IntervalSet()
+    s.add(1, 5)
+    s.add(3, 8)
+    assert s.intervals() == [(1, 8)]
+    assert s.total_length() == 8
+
+
+def test_adjacent_intervals_merged():
+    s = IntervalSet()
+    s.add(1, 3)
+    s.add(4, 6)
+    assert s.intervals() == [(1, 6)]
+    assert s.total_length() == 6
+
+
+def test_non_adjacent_intervals_not_merged():
+    s = IntervalSet()
+    s.add(1, 3)
+    s.add(5, 7)
+    assert s.intervals() == [(1, 3), (5, 7)]
+    assert s.total_length() == 6
+
+
+def test_new_interval_spans_multiple_existing():
+    s = IntervalSet()
+    s.add(1, 2)
+    s.add(5, 6)
+    s.add(9, 10)
+    s.add(1, 10)  # should merge all
+    assert s.intervals() == [(1, 10)]
+    assert s.total_length() == 10
+
+
+def test_contained_interval_no_change():
+    s = IntervalSet()
+    s.add(1, 10)
+    s.add(3, 7)
+    assert s.intervals() == [(1, 10)]
+    assert s.total_length() == 10
+
+
+def test_contains_point():
+    s = IntervalSet()
+    s.add(1, 5)
+    s.add(10, 15)
+    assert s.contains_point(1) is True
+    assert s.contains_point(5) is True
+    assert s.contains_point(3) is True
+    assert s.contains_point(6) is False
+    assert s.contains_point(0) is False
+    assert s.contains_point(10) is True
+    assert s.contains_point(16) is False
+
+
+def test_contains_interval_single_covers():
+    s = IntervalSet()
+    s.add(1, 10)
+    assert s.contains_interval(3, 7) is True
+    assert s.contains_interval(1, 10) is True
+
+
+def test_contains_interval_not_covered_by_single():
+    s = IntervalSet()
+    s.add(1, 5)
+    s.add(6, 10)
+    # Even though [1,10] is fully covered by two intervals, no single one covers it
+    assert s.contains_interval(1, 10) is False
+    # But each sub-interval is covered by its own interval
+    assert s.contains_interval(1, 5) is True
+    assert s.contains_interval(6, 10) is True
+
+
+def test_single_point_interval():
+    s = IntervalSet()
+    s.add(7, 7)
+    assert s.intervals() == [(7, 7)]
+    assert s.total_length() == 1
+    assert s.contains_point(7) is True
+    assert s.contains_point(6) is False
+    assert s.contains_interval(7, 7) is True
+
+
+def test_add_invalid_raises():
+    s = IntervalSet()
+    with pytest.raises(ValueError):
+        s.add(5, 3)
+
+
+def test_contains_interval_invalid_raises():
+    s = IntervalSet()
+    s.add(1, 10)
+    with pytest.raises(ValueError):
+        s.contains_interval(8, 4)
+
+
+def test_intervals_sorted_order():
+    s = IntervalSet()
+    s.add(20, 25)
+    s.add(1, 3)
+    s.add(10, 12)
+    result = s.intervals()
+    assert result == [(1, 3), (10, 12), (20, 25)]
+    los = [lo for lo, hi in result]
+    assert los == sorted(los)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+class IntervalSet:
+    """Maintains a canonical set of non-overlapping, non-adjacent closed intervals."""
+
+    def __init__(self):
+        self._intervals: list[tuple[int, int]] = []
+
+    def add(self, lo: int, hi: int) -> None:
+        """Add the closed interval [lo, hi] to the set, merging as necessary."""
+        if lo > hi:
+            raise ValueError(f"Invalid interval: lo ({lo}) > hi ({hi})")
+
+        new_lo = lo
+        new_hi = hi
+        merged = []
+        inserted = False
+
+        for (a, b) in self._intervals:
+            # Check if [a,b] and [new_lo, new_hi] should be merged.
+            # They should merge if they overlap or are adjacent (gap <= 1).
+            if b < new_lo - 1:
+                # Current interval ends strictly before new one starts (with gap)
+                merged.append((a, b))
+            elif a > new_hi + 1:
+                # Current interval starts strictly after new one ends (with gap)
+                if not inserted:
+                    merged.append((new_lo, new_hi))
+                    inserted = True
+                merged.append((a, b))
+            else:
+                # Overlap or adjacent: absorb into new interval
+                new_lo = min(new_lo, a)
+                new_hi = max(new_hi, b)
+
+        if not inserted:
+            merged.append((new_lo, new_hi))
+
+        self._intervals = merged
+
+    def intervals(self) -> list[tuple[int, int]]:
+        """Return the canonical sorted list of intervals."""
+        return list(self._intervals)
+
+    def contains_point(self, x: int) -> bool:
+        """Return True if x is covered by any interval."""
+        for (a, b) in self._intervals:
+            if a <= x <= b:
+                return True
+        return False
+
+    def contains_interval(self, lo: int, hi: int) -> bool:
+        """
+        Return True if [lo, hi] is completely covered by a single stored interval.
+        Raises ValueError if lo > hi.
+        """
+        if lo > hi:
+            raise ValueError(f"Invalid interval: lo ({lo}) > hi ({hi})")
+        for (a, b) in self._intervals:
+            if a <= lo and hi <= b:
+                return True
+        return False
+
+    def total_length(self) -> int:
+        """Return the total number of integers covered by all intervals."""
+        return sum(b - a + 1 for (a, b) in self._intervals)
+<<<END FILE>>>

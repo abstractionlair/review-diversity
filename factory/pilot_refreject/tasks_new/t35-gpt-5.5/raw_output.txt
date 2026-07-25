@@ -1,0 +1,130 @@
+<<<FILE: task.md>>>
+# Task: Normalize a Unix-style path string
+
+Implement the following function in `solution.py`:
+
+```python
+def normalize_path(path: str) -> str:
+    ...
+```
+
+Return type: `str`
+
+## Description
+
+Normalize a Unix-style path string using purely lexical rules. The function must not inspect the filesystem, resolve symlinks, or require that any path component exists.
+
+Path components are separated by the forward slash character `/`.
+
+## Behavioral requirements
+
+1. If `path` is not a `str`, raise `TypeError`.
+2. The empty string `""` represents an empty relative path and must normalize to `"."`.
+3. A path beginning with `/` is absolute. A path not beginning with `/` is relative.
+4. Multiple consecutive slashes must be treated as a single separator.
+5. Trailing slashes must not appear in the result, except when the result is the absolute root path `"/"`.
+6. Empty components caused by repeated, leading, or trailing slashes must be ignored.
+7. A component exactly equal to `"."` must be ignored.
+8. A component exactly equal to `".."` means “go to the parent directory”:
+   - In an absolute path, `".."` removes the previous normal component if there is one.
+   - In an absolute path, `".."` at the root has no effect; the result must never go above `"/"`.
+   - In a relative path, `".."` removes the previous normal component if there is one.
+   - In a relative path, leading or excess `".."` components that cannot remove a previous normal component must be preserved.
+9. If a relative path normalizes to no components, return `"."`.
+10. If an absolute path normalizes to no components, return `"/"`.
+11. Only the exact component names `"."` and `".."` have special meaning. Other component names, such as `"..."`, `"..hidden"`, or `"file.name"`, must be treated as ordinary names.
+
+## Examples
+
+```python
+normalize_path("") == "."
+normalize_path("/") == "/"
+normalize_path("/usr//local/bin/") == "/usr/local/bin"
+normalize_path("a/./b/.") == "a/b"
+normalize_path("a/b/../c") == "a/c"
+normalize_path("../a/../../b") == "../../b"
+normalize_path("/../a/../../b") == "/b"
+```
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import normalize_path
+
+
+def test_rejects_non_string_input():
+    with pytest.raises(TypeError):
+        normalize_path(None)
+
+
+def test_empty_string_normalizes_to_current_directory():
+    assert normalize_path("") == "."
+
+
+def test_root_path_remains_root():
+    assert normalize_path("/") == "/"
+
+
+def test_absolute_path_collapses_repeated_and_trailing_slashes():
+    assert normalize_path("/usr//local/bin/") == "/usr/local/bin"
+
+
+def test_dot_components_are_ignored_in_relative_path():
+    assert normalize_path("a/./b/.") == "a/b"
+
+
+def test_parent_component_removes_previous_normal_relative_component():
+    assert normalize_path("a/b/../c") == "a/c"
+
+
+def test_leading_and_excess_relative_parent_components_are_preserved():
+    assert normalize_path("../a/../../b") == "../../b"
+
+
+def test_absolute_parent_components_cannot_go_above_root():
+    assert normalize_path("/../a/../../b") == "/b"
+
+
+def test_relative_path_collapsing_to_no_components_returns_dot():
+    assert normalize_path("a/..") == "."
+
+
+def test_only_exact_dot_and_dotdot_components_are_special():
+    assert normalize_path("a/.../..hidden/../b") == "a/.../b"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def normalize_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a str")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif is_absolute:
+                continue
+            else:
+                parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        if not parts:
+            return "/"
+        return "/" + "/".join(parts)
+
+    if not parts:
+        return "."
+    return "/".join(parts)
+
+
+__all__ = ["normalize_path"]
+<<<END FILE>>>

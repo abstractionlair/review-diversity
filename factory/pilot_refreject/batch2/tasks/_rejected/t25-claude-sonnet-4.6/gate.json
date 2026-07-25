@@ -1,0 +1,7 @@
+{
+  "task_id": "t25-claude-sonnet-4.6",
+  "rejected_at": "2026-07-14T17:37:05Z",
+  "reason": "gate2_fail: suite failed against reference (33333333333333333333333333333333...\nE     \nE     ...Full output truncated (1 line hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED tests/test_task.py::test_roundtrip - AssertionError: Roundtrip failed ...\n1 failed, 14 passed in 0.04s\n)",
+  "isolated": true,
+  "allow_unisolated": false
+}

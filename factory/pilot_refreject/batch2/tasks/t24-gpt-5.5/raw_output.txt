@@ -1,0 +1,131 @@
+<<<FILE: task.md>>>
+# Task: Unix-style path normalization
+
+Implement the following function in Python:
+
+```python
+def simplify_path(path: str) -> str:
+    ...
+```
+
+Return a lexically normalized Unix-style path string. The function must operate only on the string; it must not access the filesystem and must not try to resolve symbolic links.
+
+## Behavioral requirements
+
+- `path` must be a `str`.
+  - If `path` is not a `str`, raise `TypeError`.
+- `path` must not be empty.
+  - If `path == ""`, raise `ValueError`.
+- The slash character `/` is the only path separator.
+- A path is absolute if and only if it starts with `/`.
+  - Absolute results must start with `/`.
+  - Relative results must not start with `/`.
+- Consecutive slashes are treated as a single separator.
+  - Example: `"/usr//local/"` normalizes to `"/usr/local"`.
+- Empty components created by leading, trailing, or repeated slashes are ignored.
+- A component equal to `"."` is ignored.
+- A component equal to `".."` means “go to the parent directory”:
+  - For absolute paths:
+    - It removes the previous normal component when one exists.
+    - If already at the root, it is ignored.
+  - For relative paths:
+    - It removes the previous normal component when one exists.
+    - If there is no previous normal component, or the previous component is also `".."`, it is preserved in the result.
+- Components such as `".config"`, `".."` with extra characters like `"..hidden"`, or `"..."` are ordinary names unless they are exactly `"."` or exactly `".."`.
+- The normalized result must not contain a trailing slash unless the result is the root path `"/"`.
+- If a relative path normalizes to no components, return `"."`.
+  - Examples: `"."`, `"./"`, and `"a/.."` all normalize to `"."`.
+- If an absolute path normalizes to no components, return `"/"`.
+  - Examples: `"/"`, `"///"`, and `"/a/.."` all normalize to `"/"`.
+
+## Return type
+
+Return a `str`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import simplify_path
+
+
+def test_absolute_path_collapses_repeated_and_trailing_slashes():
+    assert simplify_path("/usr//local/bin/") == "/usr/local/bin"
+
+
+def test_dot_components_are_removed():
+    assert simplify_path("/a/./b/./c") == "/a/b/c"
+
+
+def test_absolute_parent_components_do_not_move_above_root():
+    assert simplify_path("/a/b/../c/../../..") == "/"
+
+
+def test_relative_parent_components_are_preserved_above_start():
+    assert simplify_path("../a/../../b") == "../../b"
+
+
+def test_relative_parent_component_removes_previous_normal_component():
+    assert simplify_path("a/b/../c") == "a/c"
+
+
+def test_relative_path_with_no_remaining_components_returns_dot():
+    assert simplify_path("a/..") == "."
+
+
+def test_absolute_path_with_only_slashes_returns_root():
+    assert simplify_path("///") == "/"
+
+
+def test_dot_prefixed_names_other_than_exact_dot_or_dotdot_are_ordinary():
+    assert simplify_path("/.config/..hidden/.") == "/.config/..hidden"
+
+
+def test_empty_path_raises_value_error():
+    with pytest.raises(ValueError):
+        simplify_path("")
+
+
+def test_non_string_path_raises_type_error():
+    with pytest.raises(TypeError):
+        simplify_path(None)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def simplify_path(path: str) -> str:
+    if not isinstance(path, str):
+        raise TypeError("path must be a string")
+    if path == "":
+        raise ValueError("path must not be empty")
+
+    is_absolute = path.startswith("/")
+    parts = []
+
+    for component in path.split("/"):
+        if component == "" or component == ".":
+            continue
+
+        if component == "..":
+            if is_absolute:
+                if parts:
+                    parts.pop()
+            else:
+                if parts and parts[-1] != "..":
+                    parts.pop()
+                else:
+                    parts.append("..")
+        else:
+            parts.append(component)
+
+    if is_absolute:
+        if not parts:
+            return "/"
+        return "/" + "/".join(parts)
+
+    if not parts:
+        return "."
+    return "/".join(parts)
+
+
+__all__ = ["simplify_path"]
+<<<END FILE>>>

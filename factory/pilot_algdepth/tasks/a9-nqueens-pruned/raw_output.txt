@@ -1,0 +1,205 @@
+<<<FILE: task.md>>>
+# Task: Count N-Queens Solutions
+
+Implement one function in `solution.py`:
+
+```python
+def count_n_queens_solutions(n: int) -> int:
+    ...
+```
+
+Return the number of distinct ways to place `n` queens on an `n x n` chessboard so that no two queens attack each other. Queens attack along rows, columns, and both diagonal directions.
+
+## Required behavior
+
+- Each solution places exactly one queen in each row.
+- Two solutions are distinct if any row has its queen in a different column.
+- `n = 0` must return `1`: the empty placement is considered one valid solution.
+- Known values exercised by the tests:
+
+| `n` | return value |
+| --- | ------------ |
+| 0 | 1 |
+| 1 | 1 |
+| 2 | 0 |
+| 3 | 0 |
+| 4 | 2 |
+| 5 | 10 |
+| 6 | 4 |
+| 7 | 40 |
+| 8 | 92 |
+| 9 | 352 |
+
+## Invalid input
+
+- If `n` is not an `int`, raise `TypeError`.
+- `bool` values are not accepted even though `bool` is a subclass of `int`; raise `TypeError` for `True` or `False`.
+- If `n` is a negative integer, raise `ValueError`.
+
+## Algorithmic requirement
+
+Use row-by-row backtracking with immediate pruning:
+
+- Place queens one row at a time.
+- Maintain running conflict state for occupied columns and both diagonal families.
+- Each candidate square must be checked against that running state in `O(1)` average time.
+- Do not generate all complete column permutations and then validate them afterward.
+- Do not re-scan the whole partial board to check whether each new queen is safe.
+
+The intended complexity is exponential, but in the pruned-search sense: `O(V_n)` candidate checks where `V_n` is the number of partial placements visited by the incrementally pruned row-by-row search, with `O(1)` average work per candidate check and `O(n)` auxiliary state. A full-permutation validator doing `O(n! * n^2)` pairwise checks is not acceptable.
+
+## Performance requirement
+
+The test suite calls:
+
+```python
+count_n_queens_solutions(9)
+```
+
+and requires both:
+
+- the result is exactly `352`
+- the call completes in less than `1.0` second
+
+A correctly pruned backtracking implementation should finish this input comfortably within the limit on ordinary hardware.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import time
+
+import pytest
+
+from solution import count_n_queens_solutions
+
+
+def test_empty_board_has_one_solution():
+    assert count_n_queens_solutions(0) == 1
+
+
+def test_single_queen_board_has_one_solution():
+    assert count_n_queens_solutions(1) == 1
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_two_and_three_have_no_solutions(n):
+    assert count_n_queens_solutions(n) == 0
+
+
+def test_four_by_four_standard_value():
+    assert count_n_queens_solutions(4) == 2
+
+
+def test_five_by_five_standard_value():
+    assert count_n_queens_solutions(5) == 10
+
+
+def test_six_by_six_standard_value():
+    assert count_n_queens_solutions(6) == 4
+
+
+def test_seven_by_seven_standard_value():
+    assert count_n_queens_solutions(7) == 40
+
+
+def test_eight_by_eight_standard_value():
+    assert count_n_queens_solutions(8) == 92
+
+
+@pytest.mark.parametrize("n", [-1, -5])
+def test_negative_integer_rejected(n):
+    with pytest.raises(ValueError):
+        count_n_queens_solutions(n)
+
+
+@pytest.mark.parametrize("n", ["4", 4.0, None, True, False])
+def test_non_integer_rejected(n):
+    with pytest.raises(TypeError):
+        count_n_queens_solutions(n)
+
+
+def test_nine_by_nine_value_and_performance():
+    start = time.perf_counter()
+    result = count_n_queens_solutions(9)
+    elapsed = time.perf_counter() - start
+
+    assert result == 352
+    assert elapsed < 1.0, f"count_n_queens_solutions(9) took {elapsed:.3f}s"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def count_n_queens_solutions(n: int) -> int:
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise TypeError("n must be an integer")
+    if n < 0:
+        raise ValueError("n must be non-negative")
+
+    occupied_columns = set()
+    occupied_down_diagonals = set()
+    occupied_up_diagonals = set()
+
+    def search(row: int) -> int:
+        if row == n:
+            return 1
+
+        total = 0
+        for col in range(n):
+            down_diagonal = row - col
+            up_diagonal = row + col
+
+            if (
+                col in occupied_columns
+                or down_diagonal in occupied_down_diagonals
+                or up_diagonal in occupied_up_diagonals
+            ):
+                continue
+
+            occupied_columns.add(col)
+            occupied_down_diagonals.add(down_diagonal)
+            occupied_up_diagonals.add(up_diagonal)
+
+            total += search(row + 1)
+
+            occupied_up_diagonals.remove(up_diagonal)
+            occupied_down_diagonals.remove(down_diagonal)
+            occupied_columns.remove(col)
+
+        return total
+
+    return search(0)
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+from itertools import permutations
+
+
+def count_n_queens_solutions(n: int) -> int:
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise TypeError("n must be an integer")
+    if n < 0:
+        raise ValueError("n must be non-negative")
+
+    total = 0
+    for columns in permutations(range(n)):
+        if _is_arrangement_acceptable(columns):
+            total += 1
+    return total
+
+
+def _is_arrangement_acceptable(columns):
+    positions = [(row, col) for row, col in enumerate(columns)]
+    matches = 0
+
+    for left in range(len(positions) - 1):
+        first = positions[left]
+        for right in range(left + 1, len(positions)):
+            if _share_diagonal(first, positions[right]):
+                matches += 1
+
+    return matches == 0
+
+
+def _share_diagonal(first, second):
+    first_row, first_col = first
+    second_row, second_col = second
+    return abs(first_row - second_row) == abs(first_col - second_col)
+<<<END FILE>>>

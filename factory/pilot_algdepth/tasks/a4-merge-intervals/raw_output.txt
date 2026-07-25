@@ -1,0 +1,196 @@
+<<<FILE: task.md>>>
+# Task: merge touching or overlapping intervals
+
+Implement one function in `solution.py`:
+
+```python
+def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    ...
+```
+
+## Behavior
+
+Given a list of closed integer intervals `(start, end)`, return a new list of merged intervals.
+
+Intervals may be provided in any order. The result must be sorted by ascending `start`.
+
+Two intervals must be merged if they overlap **or touch at an endpoint**. Because intervals are closed, touching means the previous interval's `end` is exactly equal to the next interval's `start`.
+
+For example:
+
+```python
+merge_intervals([(1, 5), (5, 9)]) == [(1, 9)]
+```
+
+Each returned interval must be a tuple `(start, end)`.
+
+## Required edge-case behavior
+
+The implementation must handle:
+
+- Empty input: `[] -> []`
+- A single interval
+- Intervals given out of order
+- Intervals that only touch at an endpoint
+- Fully nested intervals, such as `(1, 10)` containing `(3, 4)`
+- Duplicate intervals
+- Single-point intervals where `start == end`
+- Single-point intervals that touch a range, such as `(3, 3)` and `(1, 3)`
+- Single-point intervals that are disjoint from nearby ranges
+- Negative coordinates
+- Chains where one interval bridges two previously separate clusters
+
+## Input validity
+
+Inputs are assumed to be well-formed:
+
+- `intervals` is a list of 2-tuples
+- each `start` and `end` is an `int`
+- each interval satisfies `start <= end`
+
+You do not need to validate malformed inputs. Behavior for malformed inputs is unspecified and will not be tested.
+
+The function does not need to preserve the identity or order of the input list.
+
+## Complexity requirement
+
+The implementation must run in **O(n log n)** time or better for `n = len(intervals)`.
+
+The intended approach is:
+
+1. Sort intervals by start coordinate.
+2. Perform one linear left-to-right merge pass.
+
+The test suite includes a wall-clock performance test with approximately this input:
+
+```python
+n = 8000
+intervals = [(2 * i, 2 * i + 1) for i in range(n)][::-1]
+```
+
+These intervals are all disjoint and deliberately provided in reverse order. The function must return them sorted by start and finish in under **1.5 seconds** on the test runner.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import time
+
+from solution import merge_intervals
+
+
+def test_empty_list_returns_empty_list():
+    assert merge_intervals([]) == []
+
+
+def test_single_interval_is_returned():
+    assert merge_intervals([(4, 9)]) == [(4, 9)]
+
+
+def test_touching_endpoint_intervals_merge():
+    intervals = [(1, 5), (5, 9)]
+    assert merge_intervals(intervals) == [(1, 9)]
+
+
+def test_overlapping_touching_chain_out_of_order():
+    intervals = [(10, 12), (1, 4), (3, 8), (8, 10)]
+    assert merge_intervals(intervals) == [(1, 12)]
+
+
+def test_fully_nested_intervals_collapse_to_outer_interval():
+    intervals = [(1, 10), (3, 4), (5, 7), (2, 9)]
+    assert merge_intervals(intervals) == [(1, 10)]
+
+
+def test_duplicate_intervals_do_not_duplicate_output():
+    intervals = [(2, 6), (2, 6), (1, 3), (10, 12), (10, 12)]
+    assert merge_intervals(intervals) == [(1, 6), (10, 12)]
+
+
+def test_single_point_intervals_touching_and_disjoint():
+    intervals = [(5, 5), (1, 3), (3, 5), (8, 8), (9, 10)]
+    assert merge_intervals(intervals) == [(1, 5), (8, 8), (9, 10)]
+
+
+def test_negative_coordinates_and_multiple_clusters():
+    intervals = [(0, 2), (-5, -3), (-3, 0), (10, 12), (11, 15), (-10, -8)]
+    assert merge_intervals(intervals) == [(-10, -8), (-5, 2), (10, 15)]
+
+
+def test_bridge_interval_connects_two_clusters():
+    intervals = [(1, 2), (4, 5), (10, 11), (2, 4)]
+    assert merge_intervals(intervals) == [(1, 5), (10, 11)]
+
+
+def test_same_start_different_ends_and_endpoint_singletons():
+    intervals = [(1, 1), (1, 3), (3, 3), (6, 6), (6, 7), (7, 7)]
+    assert merge_intervals(intervals) == [(1, 3), (6, 7)]
+
+
+def test_reverse_order_disjoint_intervals_performance():
+    n = 8000
+    intervals = [(2 * i, 2 * i + 1) for i in range(n)][::-1]
+    expected = [(2 * i, 2 * i + 1) for i in range(n)]
+
+    start = time.perf_counter()
+    result = merge_intervals(intervals)
+    elapsed = time.perf_counter() - start
+
+    assert result == expected
+    assert elapsed < 1.5, f"merge_intervals took {elapsed:.3f}s, expected under 1.5s"
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if not intervals:
+        return []
+
+    ordered = sorted(intervals, key=lambda interval: (interval[0], interval[1]))
+
+    merged: list[tuple[int, int]] = []
+    current_start, current_end = ordered[0]
+
+    for start, end in ordered[1:]:
+        if start <= current_end:
+            if end > current_end:
+                current_end = end
+        else:
+            merged.append((current_start, current_end))
+            current_start, current_end = start, end
+
+    merged.append((current_start, current_end))
+    return merged
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    items = [(start, end) for start, end in intervals]
+
+    while True:
+        combined = False
+        i = 0
+
+        while i < len(items) and not combined:
+            start1, end1 = items[i]
+            j = 0
+
+            while j < len(items):
+                if i != j:
+                    start2, end2 = items[j]
+
+                    if end1 >= start2 and end2 >= start1:
+                        new_start = start1 if start1 < start2 else start2
+                        new_end = end1 if end1 > end2 else end2
+                        items[i] = (new_start, new_end)
+                        items.pop(j)
+                        combined = True
+                        break
+
+                j += 1
+
+            i += 1
+
+        if not combined:
+            break
+
+    items.sort(key=lambda interval: (interval[0], interval[1]))
+    return items
+<<<END FILE>>>

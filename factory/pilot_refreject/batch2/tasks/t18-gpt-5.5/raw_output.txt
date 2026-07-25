@@ -1,0 +1,173 @@
+<<<FILE: task.md>>>
+# Task: Parse a duration string
+
+Implement the following function in `solution.py`:
+
+```python
+def parse_duration(text: str) -> int:
+    ...
+```
+
+The function parses a human-readable duration string and returns the total duration in seconds as an `int`.
+
+A duration string is made of one or more components. Each component consists of:
+
+1. A non-negative decimal integer, followed by
+2. Optional ASCII whitespace, followed by
+3. A unit character.
+
+Supported unit characters are case-sensitive:
+
+- `"d"` = days = 86,400 seconds
+- `"h"` = hours = 3,600 seconds
+- `"m"` = minutes = 60 seconds
+- `"s"` = seconds = 1 second
+
+Examples:
+
+```python
+parse_duration("45s") == 45
+parse_duration("1h30m") == 5400
+parse_duration("2d 4h 5m") == 187500
+```
+
+## Behavioral requirements
+
+- The exact function signature must be `parse_duration(text: str) -> int`.
+- The return value must be an `int` total number of seconds.
+- Components may be adjacent, separated by ASCII whitespace, or both:
+  - `"1h30m"` is valid.
+  - `"1h 30m"` is valid.
+  - `"1 h 30 m"` is valid.
+- ASCII whitespace may appear:
+  - before the first component,
+  - after the last component,
+  - between components,
+  - between a component's number and its unit.
+- ASCII whitespace means any of: space, tab, newline, carriage return, form feed, or vertical tab.
+- Integer values may contain leading zeroes.
+- Zero-valued components are valid.
+- Duplicate units are valid and must be summed, not rejected.
+  - For example, `"1h 30m 2h"` equals 3 hours and 30 minutes.
+- The input must contain at least one complete component after trimming whitespace.
+- If `text` is not a `str`, raise `TypeError`.
+- If `text` is a `str` but is malformed, raise `ValueError`.
+- Malformed strings include, but are not limited to:
+  - the empty string,
+  - strings containing only whitespace,
+  - a number without a following unit,
+  - a unit without a preceding number,
+  - negative numbers or signed numbers,
+  - decimal numbers,
+  - unsupported units,
+  - uppercase unit letters,
+  - any extra non-whitespace characters.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_duration
+
+
+def test_single_seconds_component():
+    assert parse_duration("45s") == 45
+
+
+def test_compact_mixed_units():
+    assert parse_duration("1h30m15s") == 5415
+
+
+def test_days_hours_minutes_with_whitespace():
+    assert parse_duration("2 d\t4 h 5m") == 187500
+
+
+def test_duplicate_units_are_summed():
+    assert parse_duration("1h 30m 2h") == 12600
+
+
+def test_zero_valued_components_are_valid():
+    assert parse_duration("0d 0h 0m 0s") == 0
+
+
+def test_leading_trailing_whitespace_and_leading_zeroes():
+    assert parse_duration("\n  007m   3s ") == 423
+
+
+@pytest.mark.parametrize("bad_text", ["", "   \t\n"])
+def test_empty_or_whitespace_only_strings_raise_value_error(bad_text):
+    with pytest.raises(ValueError):
+        parse_duration(bad_text)
+
+
+@pytest.mark.parametrize("bad_text", ["10m 5", "1h m"])
+def test_incomplete_components_raise_value_error(bad_text):
+    with pytest.raises(ValueError):
+        parse_duration(bad_text)
+
+
+@pytest.mark.parametrize("bad_text", ["1h -2m", "+3s", "1.5h"])
+def test_signed_or_decimal_numbers_raise_value_error(bad_text):
+    with pytest.raises(ValueError):
+        parse_duration(bad_text)
+
+
+@pytest.mark.parametrize("bad_text", ["1H", "2w", "3minutes"])
+def test_unsupported_or_uppercase_units_raise_value_error(bad_text):
+    with pytest.raises(ValueError):
+        parse_duration(bad_text)
+
+
+def test_non_string_input_raises_type_error():
+    with pytest.raises(TypeError):
+        parse_duration(123)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def parse_duration(text: str) -> int:
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+
+    whitespace = " \t\n\r\f\v"
+    factors = {
+        "d": 86400,
+        "h": 3600,
+        "m": 60,
+        "s": 1,
+    }
+
+    total = 0
+    i = 0
+    n = len(text)
+    found_component = False
+
+    while True:
+        while i < n and text[i] in whitespace:
+            i += 1
+
+        if i == n:
+            break
+
+        if not text[i].isdigit():
+            raise ValueError("expected a number")
+
+        value = 0
+        while i < n and text[i].isdigit():
+            value = value * 10 + int(text[i])
+            i += 1
+
+        while i < n and text[i] in whitespace:
+            i += 1
+
+        if i == n or text[i] not in factors:
+            raise ValueError("expected a supported unit")
+
+        total += value * factors[text[i]]
+        i += 1
+        found_component = True
+
+    if not found_component:
+        raise ValueError("duration must contain at least one component")
+
+    return total
+<<<END FILE>>>

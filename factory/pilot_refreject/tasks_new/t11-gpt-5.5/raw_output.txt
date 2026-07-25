@@ -1,0 +1,197 @@
+<<<FILE: task.md>>>
+# Task: Parse a single delimited text record with CSV-style quotes
+
+Implement the function:
+
+```python
+def parse_csv_line(line: str, delimiter: str = ",") -> list[str]:
+    ...
+```
+
+The function parses one text record into a list of field strings. It is similar to parsing a single CSV line, but the delimiter is configurable.
+
+## Behavioral requirements
+
+### Input validation
+
+- `line` must be a `str`.
+  - If `line` is not a `str`, raise `TypeError`.
+- `delimiter` must be a `str`.
+  - If `delimiter` is not a `str`, raise `TypeError`.
+- `delimiter` must be exactly one character long.
+  - If it is empty or longer than one character, raise `ValueError`.
+- `delimiter` must not be the double quote character (`"`).
+  - If `delimiter == '"'`, raise `ValueError`.
+
+### Parsing rules
+
+- The return value is a `list[str]`.
+- Delimiters separate fields only when they appear outside quoted fields.
+- An empty input string represents one empty field:
+  - `parse_csv_line("")` returns `[""]`.
+- Leading delimiters, trailing delimiters, and consecutive delimiters create empty fields.
+  - For example, `",a,,b,"` returns `["", "a", "", "b", ""]`.
+- Unquoted fields:
+  - Preserve all characters exactly, including spaces.
+  - May not contain the double quote character (`"`).
+  - If a double quote appears anywhere inside an unquoted field, raise `ValueError`.
+- Quoted fields:
+  - A field is quoted only if its first character is `"`.
+  - The opening and closing quote characters are not included in the returned field value.
+  - Delimiters inside a quoted field are treated as literal characters.
+  - Two consecutive double quote characters inside a quoted field (`""`) represent one literal double quote character in the returned field.
+  - A quoted field may be empty, so `parse_csv_line('""')` returns `[""]`.
+- After the closing quote of a quoted field, the next character must be either the delimiter or the end of the line.
+  - If any other character appears after a closing quote, including a space, raise `ValueError`.
+- If a quoted field starts but no matching closing quote is found, raise `ValueError`.
+- Spaces are not special:
+  - They are not stripped.
+  - A quote preceded by a space is treated as a quote inside an unquoted field and therefore causes `ValueError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import pytest
+
+from solution import parse_csv_line
+
+
+def test_parses_simple_unquoted_fields():
+    assert parse_csv_line("alpha,beta,gamma") == ["alpha", "beta", "gamma"]
+
+
+def test_empty_line_is_single_empty_field():
+    assert parse_csv_line("") == [""]
+
+
+def test_preserves_empty_fields_from_adjacent_and_edge_delimiters():
+    assert parse_csv_line(",a,,b,") == ["", "a", "", "b", ""]
+
+
+def test_preserves_spaces_in_unquoted_fields():
+    assert parse_csv_line(" a , b ") == [" a ", " b "]
+
+
+def test_quoted_field_may_contain_delimiters():
+    assert parse_csv_line('"alpha,beta",gamma') == ["alpha,beta", "gamma"]
+
+
+def test_doubled_quotes_inside_quoted_field_become_single_quote():
+    assert parse_csv_line('"He said ""hello""",done') == ['He said "hello"', "done"]
+
+
+def test_empty_quoted_field():
+    assert parse_csv_line('""') == [""]
+
+
+def test_custom_delimiter_is_used_and_allowed_inside_quotes():
+    assert parse_csv_line('a;"b;c";', delimiter=";") == ["a", "b;c", ""]
+
+
+def test_unterminated_quoted_field_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('"alpha,beta')
+
+
+def test_quote_in_unquoted_field_raises_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('alpha"beta,gamma')
+
+
+def test_characters_after_closing_quote_raise_value_error():
+    with pytest.raises(ValueError):
+        parse_csv_line('"alpha" beta')
+
+
+def test_line_must_be_string():
+    with pytest.raises(TypeError):
+        parse_csv_line(123)
+
+
+def test_delimiter_must_be_single_non_quote_character():
+    with pytest.raises(TypeError):
+        parse_csv_line("a,b", delimiter=None)
+
+    with pytest.raises(ValueError):
+        parse_csv_line("a,b", delimiter="")
+
+    with pytest.raises(ValueError):
+        parse_csv_line("a,b", delimiter="::")
+
+    with pytest.raises(ValueError):
+        parse_csv_line("a,b", delimiter='"')
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def parse_csv_line(line: str, delimiter: str = ",") -> list[str]:
+    if not isinstance(line, str):
+        raise TypeError("line must be a string")
+    if not isinstance(delimiter, str):
+        raise TypeError("delimiter must be a string")
+    if len(delimiter) != 1:
+        raise ValueError("delimiter must be exactly one character")
+    if delimiter == '"':
+        raise ValueError('delimiter must not be a double quote')
+
+    fields = []
+    i = 0
+    n = len(line)
+
+    while True:
+        if i == n:
+            fields.append("")
+            break
+
+        if line[i] == '"':
+            i += 1
+            chars = []
+
+            while True:
+                if i >= n:
+                    raise ValueError("unterminated quoted field")
+
+                ch = line[i]
+
+                if ch == '"':
+                    if i + 1 < n and line[i + 1] == '"':
+                        chars.append('"')
+                        i += 2
+                    else:
+                        i += 1
+                        break
+                else:
+                    chars.append(ch)
+                    i += 1
+
+            fields.append("".join(chars))
+
+            if i == n:
+                break
+            if line[i] != delimiter:
+                raise ValueError("unexpected character after closing quote")
+
+            i += 1
+            if i == n:
+                fields.append("")
+                break
+
+        else:
+            chars = []
+
+            while i < n and line[i] != delimiter:
+                if line[i] == '"':
+                    raise ValueError("quote character in unquoted field")
+                chars.append(line[i])
+                i += 1
+
+            fields.append("".join(chars))
+
+            if i == n:
+                break
+
+            i += 1
+            if i == n:
+                fields.append("")
+                break
+
+    return fields
+<<<END FILE>>>

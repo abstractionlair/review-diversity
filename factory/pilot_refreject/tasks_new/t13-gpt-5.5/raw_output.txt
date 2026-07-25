@@ -1,0 +1,139 @@
+<<<FILE: task.md>>>
+# Task: Add business days to a date
+
+Implement the following function in `solution.py`:
+
+```python
+from datetime import date
+
+def add_business_days(start: date, days: int) -> date:
+    ...
+```
+
+The function returns the calendar date reached by moving a given number of business days forward or backward from `start`.
+
+## Behavioral requirements
+
+- A business day is Monday through Friday.
+- Saturday and Sunday are not business days.
+- Holidays are not considered; for example, January 1 counts as a business day if it falls on a weekday.
+- The `start` date itself is never counted as one of the business days moved.
+  - For example, moving `1` business day from a Friday returns the following Monday.
+- If `days` is positive:
+  - Move forward through calendar dates.
+  - Count only dates that fall on Monday through Friday.
+  - Return the date on which the `days`-th counted business day occurs.
+- If `days` is negative:
+  - Move backward through calendar dates.
+  - Count only dates that fall on Monday through Friday.
+  - Return the date on which the `abs(days)`-th counted business day occurs.
+- If `days` is `0`, return `start` unchanged, even if `start` is a Saturday or Sunday.
+- If `start` is on a weekend:
+  - With a positive `days` value, the following Monday may be counted as the first business day.
+  - With a negative `days` value, the preceding Friday may be counted as the first business day.
+- Calendar behavior must follow `datetime.date`, including month boundaries, year boundaries, and leap days.
+- Invalid input handling:
+  - `start` must be a `datetime.date` instance.
+  - `datetime.datetime` values are not accepted for `start`.
+  - `days` must be an `int`.
+  - `bool` values are not accepted for `days`, even though `bool` is a subclass of `int`.
+  - For any invalid input, raise `TypeError`.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+from datetime import date, datetime
+
+import pytest
+
+from solution import add_business_days
+
+
+def test_positive_counts_weekdays_excluding_start():
+    assert add_business_days(date(2024, 1, 2), 3) == date(2024, 1, 5)
+
+
+def test_positive_skips_weekend_after_friday():
+    assert add_business_days(date(2024, 1, 5), 1) == date(2024, 1, 8)
+
+
+def test_positive_from_weekend_counts_monday_as_first():
+    assert add_business_days(date(2024, 1, 6), 1) == date(2024, 1, 8)
+
+
+def test_multiple_weeks_positive():
+    assert add_business_days(date(2024, 1, 1), 10) == date(2024, 1, 15)
+
+
+def test_zero_returns_weekend_unchanged():
+    assert add_business_days(date(2024, 1, 6), 0) == date(2024, 1, 6)
+
+
+def test_negative_counts_weekdays_excluding_start():
+    assert add_business_days(date(2024, 1, 10), -2) == date(2024, 1, 8)
+
+
+def test_negative_skips_weekend_before_monday():
+    assert add_business_days(date(2024, 1, 8), -1) == date(2024, 1, 5)
+
+
+def test_negative_from_weekend_counts_friday_as_first():
+    assert add_business_days(date(2024, 1, 7), -1) == date(2024, 1, 5)
+
+
+def test_leap_day_is_counted_when_weekday():
+    assert add_business_days(date(2024, 2, 28), 1) == date(2024, 2, 29)
+
+
+def test_weekday_new_year_day_counts_as_business_day():
+    assert add_business_days(date(2023, 12, 29), 1) == date(2024, 1, 1)
+
+
+def test_rejects_non_date_start():
+    with pytest.raises(TypeError):
+        add_business_days("2024-01-01", 1)
+
+
+def test_rejects_datetime_start():
+    with pytest.raises(TypeError):
+        add_business_days(datetime(2024, 1, 1, 12, 0), 1)
+
+
+def test_rejects_non_integer_days():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), 1.5)
+
+
+def test_rejects_bool_days():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 1), True)
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+from datetime import date as _date
+from datetime import datetime as _datetime
+from datetime import timedelta as _timedelta
+
+__all__ = ["add_business_days"]
+
+
+def add_business_days(start: _date, days: int) -> _date:
+    if not isinstance(start, _date) or isinstance(start, _datetime):
+        raise TypeError("start must be a datetime.date, not datetime.datetime")
+    if type(days) is not int:
+        raise TypeError("days must be an int")
+
+    if days == 0:
+        return start
+
+    step = 1 if days > 0 else -1
+    remaining = abs(days)
+    current = start
+    delta = _timedelta(days=step)
+
+    while remaining:
+        current += delta
+        if current.weekday() < 5:
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

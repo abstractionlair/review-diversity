@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a7-union-find-cycles", "prompt_tokens": 2556, "completion_tokens": 6070, "total_tokens": 8626, "timestamp": "2026-07-14T18:46:56Z", "attempt": 0}

@@ -1,0 +1,165 @@
+<<<FILE: task.md>>>
+# Task: Add business days to a date
+
+Implement the following function in Python:
+
+```python
+from datetime import date
+
+def add_business_days(
+    start_date: date,
+    days: int,
+    holidays: set[date] | None = None,
+) -> date:
+    ...
+```
+
+The function returns the calendar date reached by moving a given number of business days forward or backward from `start_date`.
+
+A business day is any Monday through Friday that is not present in `holidays`.
+
+## Behavioral requirements
+
+- `start_date` must be exactly a `datetime.date` object, not a `datetime.datetime` object or any other type.
+  - Raise `TypeError` if this requirement is not met.
+- `days` must be an `int`, but `bool` is not accepted even though `bool` is a subclass of `int`.
+  - Raise `TypeError` if this requirement is not met.
+- `holidays` must be either `None` or a `set`.
+  - Raise `TypeError` if `holidays` is any other type.
+- Every member of `holidays`, when provided, must be exactly a `datetime.date` object, not a `datetime.datetime` object or any other type.
+  - Raise `TypeError` if any holiday member is invalid.
+- If `holidays` is `None`, treat it as an empty set.
+- The input `holidays` set must not be mutated.
+- Counting business days excludes `start_date` itself.
+  - For example, adding 1 business day to a Monday returns Tuesday, unless Tuesday is not a business day.
+- If `days` is positive, move forward one calendar day at a time and count only business days.
+- If `days` is negative, move backward one calendar day at a time and count only business days.
+- If `days` is zero, return `start_date` unchanged, even if `start_date` is a weekend or holiday.
+- If `start_date` is itself a weekend or holiday and `days` is nonzero, do not first adjust `start_date`; begin counting from the next or previous calendar day.
+- Weekends are always non-business days.
+- Holidays that fall on weekends do not create any additional skipped weekdays; there is no “observed holiday” behavior.
+- The function must work correctly across weekends, holidays, month boundaries, and year boundaries.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+from datetime import date, datetime
+
+import pytest
+
+from solution import add_business_days
+
+
+def test_zero_days_returns_start_date_even_on_weekend_holiday():
+    start = date(2024, 1, 6)  # Saturday
+    assert add_business_days(start, 0, {start}) == start
+
+
+def test_positive_days_excludes_start_date():
+    assert add_business_days(date(2024, 1, 8), 3) == date(2024, 1, 11)
+
+
+def test_positive_days_skip_weekend():
+    assert add_business_days(date(2024, 1, 12), 1) == date(2024, 1, 15)
+
+
+def test_positive_days_skip_weekday_holiday():
+    holidays = {date(2024, 1, 15)}
+    assert add_business_days(date(2024, 1, 12), 1, holidays) == date(2024, 1, 16)
+
+
+def test_starting_on_weekend_counts_from_next_calendar_day():
+    assert add_business_days(date(2024, 1, 13), 1) == date(2024, 1, 15)
+
+
+def test_negative_days_skip_weekend():
+    assert add_business_days(date(2024, 1, 15), -1) == date(2024, 1, 12)
+
+
+def test_negative_days_skip_weekday_holiday():
+    holidays = {date(2024, 1, 15)}
+    assert add_business_days(date(2024, 1, 16), -1, holidays) == date(2024, 1, 12)
+
+
+def test_weekend_holidays_do_not_create_observed_holidays():
+    holidays = {date(2024, 1, 13), date(2024, 1, 14)}
+    assert add_business_days(date(2024, 1, 12), 1, holidays) == date(2024, 1, 15)
+
+
+def test_crosses_year_boundary_and_skips_new_year_holiday():
+    holidays = {date(2024, 1, 1)}
+    assert add_business_days(date(2023, 12, 29), 1, holidays) == date(2024, 1, 2)
+
+
+def test_does_not_mutate_holidays_set():
+    holidays = {date(2024, 1, 15)}
+    original = set(holidays)
+    add_business_days(date(2024, 1, 12), 2, holidays)
+    assert holidays == original
+
+
+def test_rejects_datetime_as_start_date():
+    with pytest.raises(TypeError):
+        add_business_days(datetime(2024, 1, 8, 9, 30), 1)
+
+
+@pytest.mark.parametrize("bad_days", [1.5, "2", True])
+def test_rejects_invalid_days_values(bad_days):
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 8), bad_days)
+
+
+def test_rejects_non_set_holidays():
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 8), 1, [date(2024, 1, 9)])
+
+
+@pytest.mark.parametrize("bad_holiday", ["2024-01-09", datetime(2024, 1, 9, 12, 0)])
+def test_rejects_invalid_holiday_members(bad_holiday):
+    with pytest.raises(TypeError):
+        add_business_days(date(2024, 1, 8), 1, {bad_holiday})
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+import datetime as _dt
+
+__all__ = ["add_business_days"]
+
+
+def add_business_days(
+    start_date: _dt.date,
+    days: int,
+    holidays: set[_dt.date] | None = None,
+) -> _dt.date:
+    if type(start_date) is not _dt.date:
+        raise TypeError("start_date must be exactly a datetime.date object")
+
+    if type(days) is not int:
+        raise TypeError("days must be an int, excluding bool")
+
+    if holidays is None:
+        holiday_set: set[_dt.date] = set()
+    else:
+        if not isinstance(holidays, set):
+            raise TypeError("holidays must be None or a set of datetime.date objects")
+        for holiday in holidays:
+            if type(holiday) is not _dt.date:
+                raise TypeError("each holiday must be exactly a datetime.date object")
+        holiday_set = holidays
+
+    if days == 0:
+        return start_date
+
+    def is_business_day(candidate: _dt.date) -> bool:
+        return candidate.weekday() < 5 and candidate not in holiday_set
+
+    step = 1 if days > 0 else -1
+    remaining = abs(days)
+    current = start_date
+
+    while remaining:
+        current = current + _dt.timedelta(days=step)
+        if is_business_day(current):
+            remaining -= 1
+
+    return current
+<<<END FILE>>>

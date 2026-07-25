@@ -1,0 +1,1 @@
+{"model": "openai/gpt-5.5", "temperature": 0.6, "call_site": "generate_algdepth/a4-merge-intervals", "prompt_tokens": 2434, "completion_tokens": 4203, "total_tokens": 6637, "timestamp": "2026-07-14T18:42:24Z", "attempt": 0}

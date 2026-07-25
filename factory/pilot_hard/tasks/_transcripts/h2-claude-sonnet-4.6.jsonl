@@ -1,0 +1,1 @@
+{"model": "anthropic/claude-sonnet-4.6", "temperature": 0.8, "call_site": "generate_hard/h2-claude-sonnet-4.6", "prompt_tokens": 1593, "completion_tokens": 6635, "total_tokens": 8228, "timestamp": "2026-07-14T16:20:16Z", "attempt": 0}

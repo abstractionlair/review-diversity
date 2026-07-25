@@ -1,0 +1,287 @@
+<<<FILE: task.md>>>
+# Task: Strongly Connected Components
+
+Implement one function in `solution.py`:
+
+```python
+def strongly_connected_components(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
+    ...
+```
+
+The input is a directed graph whose nodes are exactly the integers `0` through `n - 1`.
+
+Return the graph's strongly connected components as a list of lists.
+
+## Output canonicalization
+
+The returned value must be canonical:
+
+1. Sort the node ids inside each component in ascending order.
+2. Sort the list of components by each component's smallest node id in ascending order.
+
+Examples:
+
+```python
+strongly_connected_components(0, []) == []
+
+strongly_connected_components(3, [(1, 1)]) == [[0], [1], [2]]
+
+strongly_connected_components(
+    4,
+    [(0, 1), (1, 0), (2, 3), (3, 2), (1, 2)],
+) == [[0, 1], [2, 3]]
+```
+
+## Required behavior and edge cases
+
+- `n = 0` returns `[]`.
+- A node with no incident edges is its own singleton SCC.
+- A self-loop does not merge a node with anything else; a node with only an edge to itself is still a singleton SCC.
+- A single directed cycle containing all nodes is one SCC containing all nodes.
+- A fully disconnected graph returns `n` singleton components.
+- Duplicate edges must not affect the result.
+- In a DAG, every node is its own SCC.
+- Component ordering must follow the canonical rule above, not DFS/discovery order.
+- If `n < 0`, raise `ValueError`.
+- If any edge endpoint is outside `0..n-1`, raise `ValueError`.
+
+## Complexity and implementation requirement
+
+The SCC computation must run in `O(n + len(edges))` time and use `O(n + len(edges))` auxiliary space.
+
+Use an iterative graph algorithm with an explicit stack, such as iterative Kosaraju or iterative Tarjan. Do not rely on recursive DFS: the performance test uses a graph whose natural DFS depth is far beyond Python's default recursion limit.
+
+The test suite includes a wall-clock performance test using a single directed cycle with:
+
+```python
+n = 5000
+edges = [(i, (i + 1) % 5000) for i in range(5000)]
+```
+
+The expected result is `[list(range(5000))]`, and the call must finish in under `2.0` seconds.
+<<<END FILE>>>
+
+<<<FILE: tests/test_task.py>>>
+import time
+
+import pytest
+
+from solution import strongly_connected_components
+
+
+def test_empty_graph_returns_empty_list():
+    assert strongly_connected_components(0, []) == []
+
+
+def test_single_isolated_node():
+    assert strongly_connected_components(1, []) == [[0]]
+
+
+def test_self_loop_is_still_singleton():
+    assert strongly_connected_components(3, [(1, 1)]) == [[0], [1], [2]]
+
+
+def test_fully_disconnected_graph():
+    assert strongly_connected_components(5, []) == [[0], [1], [2], [3], [4]]
+
+
+def test_single_cycle_all_nodes_one_component():
+    n = 6
+    edges = [(i, (i + 1) % n) for i in range(n)]
+    assert strongly_connected_components(n, edges) == [[0, 1, 2, 3, 4, 5]]
+
+
+def test_dag_every_node_is_singleton():
+    edges = [(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)]
+    assert strongly_connected_components(6, edges) == [[0], [1], [2], [3], [4], [5]]
+
+
+def test_duplicate_edges_do_not_change_components():
+    edges = [
+        (0, 1),
+        (0, 1),
+        (1, 0),
+        (1, 0),
+        (1, 2),
+        (2, 3),
+        (2, 3),
+        (3, 2),
+    ]
+    assert strongly_connected_components(4, edges) == [[0, 1], [2, 3]]
+
+
+def test_multiple_components_with_one_way_links_between_them():
+    edges = [
+        (0, 1),
+        (1, 2),
+        (2, 0),
+        (2, 3),
+        (3, 4),
+        (4, 3),
+        (4, 5),
+        (5, 6),
+        (6, 7),
+        (7, 6),
+    ]
+    assert strongly_connected_components(8, edges) == [[0, 1, 2], [3, 4], [5], [6, 7]]
+
+
+def test_canonical_order_is_by_smallest_node_not_discovery_order():
+    edges = [(4, 3), (3, 4), (2, 1), (1, 2)]
+    assert strongly_connected_components(5, edges) == [[0], [1, 2], [3, 4]]
+
+
+def test_invalid_n_and_edge_endpoints_raise_value_error():
+    with pytest.raises(ValueError):
+        strongly_connected_components(-1, [])
+
+    with pytest.raises(ValueError):
+        strongly_connected_components(3, [(0, 3)])
+
+    with pytest.raises(ValueError):
+        strongly_connected_components(3, [(-1, 0)])
+
+
+def test_large_cycle_performance_and_correctness():
+    n = 5000
+    edges = [(i, (i + 1) % n) for i in range(n)]
+
+    start = time.perf_counter()
+    result = strongly_connected_components(n, edges)
+    elapsed = time.perf_counter() - start
+
+    assert result == [list(range(n))]
+    assert elapsed < 2.0
+<<<END FILE>>>
+
+<<<FILE: reference.py>>>
+def strongly_connected_components(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
+    if n < 0:
+        raise ValueError("n must be non-negative")
+
+    graph = [[] for _ in range(n)]
+    reverse_graph = [[] for _ in range(n)]
+
+    for edge in edges:
+        if len(edge) != 2:
+            raise ValueError("each edge must have two endpoints")
+        u, v = edge
+        if u < 0 or u >= n or v < 0 or v >= n:
+            raise ValueError("edge endpoint out of range")
+        graph[u].append(v)
+        reverse_graph[v].append(u)
+
+    visited = [False] * n
+    finish_order = []
+
+    for start in range(n):
+        if visited[start]:
+            continue
+
+        visited[start] = True
+        stack = [(start, 0)]
+
+        while stack:
+            node, next_index = stack[-1]
+
+            if next_index < len(graph[node]):
+                neighbor = graph[node][next_index]
+                stack[-1] = (node, next_index + 1)
+
+                if not visited[neighbor]:
+                    visited[neighbor] = True
+                    stack.append((neighbor, 0))
+            else:
+                finish_order.append(node)
+                stack.pop()
+
+    component_id = [-1] * n
+    component_count = 0
+
+    for start in reversed(finish_order):
+        if component_id[start] != -1:
+            continue
+
+        stack = [start]
+        component_id[start] = component_count
+
+        while stack:
+            node = stack.pop()
+
+            for neighbor in reverse_graph[node]:
+                if component_id[neighbor] == -1:
+                    component_id[neighbor] = component_count
+                    stack.append(neighbor)
+
+        component_count += 1
+
+    buckets = [[] for _ in range(component_count)]
+    for node in range(n):
+        buckets[component_id[node]].append(node)
+
+    result = []
+    emitted = [False] * component_count
+
+    for node in range(n):
+        cid = component_id[node]
+        if not emitted[cid]:
+            result.append(buckets[cid])
+            emitted[cid] = True
+
+    return result
+<<<END FILE>>>
+
+<<<FILE: seed.py>>>
+def strongly_connected_components(n: int, edges: list[tuple[int, int]]) -> list[list[int]]:
+    if n < 0:
+        raise ValueError("n must be non-negative")
+
+    graph = [[] for _ in range(n)]
+    reverse_graph = [[] for _ in range(n)]
+
+    for edge in edges:
+        if len(edge) != 2:
+            raise ValueError("each edge must have two endpoints")
+        u, v = edge
+        if u < 0 or u >= n or v < 0 or v >= n:
+            raise ValueError("edge endpoint out of range")
+        graph[u].append(v)
+        reverse_graph[v].append(u)
+
+    assigned = [False] * n
+    components = []
+
+    for node in range(n):
+        forward = _collect(graph, node)
+        backward = _collect(reverse_graph, node)
+
+        if assigned[node]:
+            continue
+
+        component = []
+        for other in range(n):
+            if forward[other] and backward[other]:
+                component.append(other)
+
+        for other in component:
+            assigned[other] = True
+
+        components.append(component)
+
+    return components
+
+
+def _collect(graph, start):
+    seen = [False] * len(graph)
+    seen[start] = True
+    stack = [start]
+
+    while stack:
+        node = stack.pop()
+        for neighbor in graph[node]:
+            if not seen[neighbor]:
+                seen[neighbor] = True
+                stack.append(neighbor)
+
+    return seen
+<<<END FILE>>>
