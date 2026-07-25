@@ -48,7 +48,7 @@ def _real_transport(request_dict: dict) -> dict:
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
-            "HTTP-Referer": "https://github.com/scottvmcguire/review-diversity",
+            "HTTP-Referer": "https://github.com/abstractionlair/review-diversity",
             "X-Title": "review-diversity-factory",
         },
         method="POST",
