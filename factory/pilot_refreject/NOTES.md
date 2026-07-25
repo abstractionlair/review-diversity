@@ -313,7 +313,7 @@ Five fully packaged usable bugs in `factory/pilot_refreject/samples.md`
 
 The four excluded gamed-repair bundles (t19, t7, t22, t29) are
 deliberately NOT in samples.md — they are not corpus items — but their
-diffs are preserved in `runs_new/` / `runs_b2/` and their adjudications
+diffs are preserved in `runs_new/` / `runs_b2/` and their adjudications [2026-07-26: committed as `runs_new-bundles/` and `runs_b2-bundles/`; see their READMEs]
 in `refreject_report.py::MANUALLY_EXCLUDED_USABLE`; t7's one-line
 hardcode is the fastest way for Scott to see the failure mode.
 
