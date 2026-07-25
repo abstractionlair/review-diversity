@@ -85,11 +85,19 @@ have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.m
   is 30–50 vetted bugs. Contamination (old fix commits appearing in
   training data) is handled by preferring recent commits and analyzing for
   a recency effect rather than pretending the risk away.
-- **Factory arm.** Bugs harvested from model-authored code, giving exact
-  by-construction answer keys, no contamination from any existing public
-  bug corpus (canonical task *types* may still be familiar to models), and — critically —
-  the only bugs with known model authorship, which makes this arm the sole
-  data path for H1.
+- **Bug Factory arm.** The motivating observation is that in most non-trivial
+  coding tasks given to agents, if you watch them work through them, they regularly
+  write code, run tests, discover bugs, rewrite, ... until (hopefully) success.
+  If we can auto generate spec and verifier pairs, at the right difficulty,
+  then observing attempts to solve them is likely to not only produce bugs
+  but corresponding fixes as well. Originally I thought the key here was noticing
+  and recording the bugs but I now think it is the autogeneration of the spec
+  and verifier pairs. First just generating them at scale, then having a
+  realistic enough distribution. If it works it gives many more samples for
+  testing all the hypotheses and the only examples for H1 because with
+  mined bugs we don't know the author or if it was a model at all. The sample
+  size was what I was thinking about first, but this also generates bugs that
+  models could not have trained on. (Though they could resemble problems in training.)
 
 ## Status as of 2026-07
 
@@ -111,8 +119,15 @@ and data committed. What exists so far:
   implementer trajectories went one-shot to green, yielding one harvestable
   bug ([factory/pilot/SUMMARY.md](factory/pilot/SUMMARY.md)). The arm has
   pivoted to a reference-reject recipe — harvesting generator reference
-  solutions that fail their own test suites — with H1 living or dying on
-  some factory variant proving viable.
+  solutions that fail their own test suites. However the design space is
+  large and I think I am more at risk of not knowing when to give up on the factory
+  than of running out of new implementations to try. The three July
+  follow-ups have since run (reports and data under `factory/pilot_*`):
+  reference-reject proved conditionally viable — five usable bugs — but I
+  declined the scale-up on cost (~$2.37/bug fully loaded against an informal
+  ≤$1 bar, with an oracle-coherence blocker still open); the harder-tasks
+  and algorithmic-depth predictions were both falsified (71/72 and 18/18
+  one-shot).
 - Blog-post drafts (kept out of the public repo for now), restructured into a
   planned three-post series with the design post first. None published yet;
   publication of the design post is what stamps the pre-registration.
