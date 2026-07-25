@@ -58,7 +58,8 @@ formal tracking on either system anyway.
 
 1. **Standalone and public.** The experiment lives in this repo with no
    dependency on local infrastructure (claude-hub, llm-dispatch, Postgres).
-   A reader with one API key and the repo can rerun everything. Local
+   A reader with one API key and the repo can rerun the committed pilots;
+   the main experiment will meet the same bar when its artifacts land. Local
    infrastructure may *drive* runs but nothing in the repo knows about it.
 2. **Non-agentic, fully pinned.** Reviews are plain API calls with file
    content inlined into the prompt. Model IDs (fully versioned), prompts,
@@ -84,9 +85,10 @@ OSS repos: mine small, single-concern fix commits; the parent commit is
 the buggy state. The answer key is **curator-recorded bug-location spans**
 — fix hunks are evidence for that judgment, not the key itself, because
 bugs are often repaired at a guard or caller rather than where the defect
-lives. Corpus is a committed list of pinned tuples plus per-file SHA-256
+lives. The corpus will be a committed list of pinned tuples plus per-file SHA-256
 checksums plus a fetch script — fully reconstructible and verifiable from
-public data.
+public data. (Currently committed: ~330 uncurated candidates; curation is
+the next step.)
 
 Target: 30–50 bugs after filtering — the ecological anchor. The filter is
 the long pole and is manual: each candidate must be **detectable by
@@ -100,9 +102,9 @@ go/no-go pending pilot). Bugs harvested from implementer-model debugging
 trajectories on generated tasks: a generator model produces task + test
 suite + reference solution; an implementer works a scripted
 code–test–debug loop with a commit per iteration; the last failing state
-before green is a bug with an exact, by-construction answer key. Zero
-contamination, unbounded N (this is where the scale for H2 comes from, if
-the pilot passes, plus contamination-free confirmation for H3 — and the
+before green is a bug with an exact, by-construction answer key. No contamination
+from existing bug corpora (task types may still be familiar), unbounded N (this is where the scale for H2 comes from, if
+the pilot passes, plus corpus-contamination-free confirmation for H3 — and the
 only arm where H1 is testable at all), bugs that are real model mistakes
 rather than planted
 ones. Population caveat (bugs models make on synthetic tasks, reviewed with

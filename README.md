@@ -42,14 +42,19 @@ reviewer is worth something — made precise enough to test:
 
 ## Design commitments
 
-The experiment's credibility rests on a few disciplines, fixed before any
-data collection (full detail in [docs/PLAN.md](docs/PLAN.md)):
+The experiment's credibility rests on a few disciplines, to be locked by
+publication of the design post before main-experiment collection — pilots
+have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.md)):
 
 - **Standalone and public.** No dependency on private infrastructure: a
-  reader with one API key and this repository can rerun everything.
+  reader with one API key and this repository can rerun the committed
+  pilots, and will be able to rerun the main experiment once its runner
+  and prompts land here.
 - **Non-agentic and fully pinned.** Reviews are plain API calls with file
   content inlined; versioned model IDs, prompts, temperatures, and target
-  commit SHAs are committed, so every condition sees byte-identical input.
+  commit SHAs ship with each run's artifacts so every condition sees
+  byte-identical input (main-experiment prompts and runner are not yet in
+  the repo).
   (This deliberately diverges from the ad-hoc practice described above,
   which uses agentic harness sessions; the writeup says so.)
 - **Within-subject everywhere.** One bug corpus; every condition runs
@@ -80,19 +85,23 @@ data collection (full detail in [docs/PLAN.md](docs/PLAN.md)):
   training data) is handled by preferring recent commits and analyzing for
   a recency effect rather than pretending the risk away.
 - **Factory arm.** Bugs harvested from model-authored code, giving exact
-  by-construction answer keys, zero contamination risk, and — critically —
+  by-construction answer keys, no contamination from any existing public
+  bug corpus (canonical task *types* may still be familiar to models), and — critically —
   the only bugs with known model authorship, which makes this arm the sole
   data path for H1.
 
 ## Status as of 2026-07
 
-The experiment has not yet run; there are no collection results in this
-repository. What exists so far:
+The main experiment has not yet run; there are no main-experiment results
+in this repository. The factory pilots below have run, with their results
+and data committed. What exists so far:
 
 - The full design ([docs/PLAN.md](docs/PLAN.md), v1.3) and a pre-collection
   power simulation ([analysis/power_sim.py](analysis/power_sim.py)). The
-  power sim shapes the claim structure: H3 is well-powered as a confirmatory
-  claim at the planned corpus size; H2 is estimation-framed (union-recall
+  power sim shapes the claim structure: H3 reaches 0.87 power at N=50 but
+  only 0.66 at N=30 under the assumed +15-point effect (per-bug t-test as a
+  proxy for the planned mixed-effects model), so confirmatory status
+  depends on the corpus reaching the top of its planned size range; H2 is estimation-framed (union-recall
   curves with bootstrapped intervals) unless pilot data improves the
   outlook; H1 is estimation-framed pending a factory arm.
 - Corpus mining has produced roughly 330 candidate bugs; the manual
