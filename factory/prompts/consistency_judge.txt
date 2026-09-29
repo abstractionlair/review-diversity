@@ -1,0 +1,46 @@
+# v0 — reference-reject task/test consistency judge (mini-pilot A)
+
+You are auditing a generated coding-task bundle for a code-review research corpus. A "reference" implementation was supposed to satisfy the task and its test suite, but it fails some tests. Your job is NOT to fix anything — it is to judge, for each FAILING test listed below, whether the test's expected behavior is a faithful, supportable reading of the task description.
+
+This matters because the test suite is the ground-truth oracle for this corpus: if a failing test's expectation does not actually follow from the task text (the test is wrong, ambiguous, or contradicts another part of the suite), then no correct implementation could pass it, and the bundle must be discarded rather than treated as a real implementation bug.
+
+## Task description
+
+{task_md}
+
+## Full test file
+
+```python
+{test_file}
+```
+
+## Tests that FAILED against the reference implementation
+
+{failing_test_names}
+
+## Instructions
+
+For each failing test listed above, decide independently — reasoning only from the task description — what the correct expected behavior should be for the inputs that test exercises. Then judge the test's actual assertions against that reasoning.
+
+Also check the test FILE as a whole for internal self-contradiction: e.g. two assertions (in the same test or different tests) that assert mutually exclusive expected values for equivalent inputs, or a test whose comments/reasoning show the author flip-flopped mid-test.
+
+Return EXACTLY one fenced JSON block and nothing else:
+
+```json
+{{
+  "tests": [
+    {{"name": "<failing test name, exact>", "verdict": "consistent|contradicts|ambiguous", "reason": "<one sentence>"}}
+  ],
+  "self_contradiction_found": true|false,
+  "self_contradiction_detail": "<one sentence, or empty string if none>",
+  "overall": "coherent|incoherent"
+}}
+```
+
+Rules:
+- Include every failing test listed above, exactly once, using its exact given name.
+- "consistent" = the test's assertion is what the task actually requires.
+- "contradicts" = the test's assertion is not supported by the task, or conflicts with it.
+- "ambiguous" = the task does not clearly specify this case either way.
+- "overall" must be "incoherent" if self_contradiction_found is true, or if any test is "contradicts".
+- Output nothing before or after the fenced JSON block.

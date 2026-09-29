@@ -56,9 +56,12 @@ def _git(args: list[str], cwd: Path, check: bool = True) -> subprocess.Completed
     return result
 
 
-def _init_run_repo(run_dir: Path, task_dir: Path) -> str:
-    """Init git repo in run_dir, commit initial state (task.md + tests/).
-    Returns initial commit SHA.
+def _init_run_repo(run_dir: Path, task_dir: Path, seed_content: str | None = None) -> str:
+    """Init git repo in run_dir, commit initial state (task.md + tests/ [+ seed]).
+
+    seed_content, if given, is written as the initial solution.py instead of
+    an empty file (mini-pilot B hard-task variant: implementer starts from a
+    partial/buggy seed rather than a blank file). Returns initial commit SHA.
     """
     run_dir.mkdir(parents=True, exist_ok=True)
     _git(["init", "--initial-branch=main"], cwd=run_dir, check=False)
@@ -78,11 +81,16 @@ def _init_run_repo(run_dir: Path, task_dir: Path) -> str:
             shutil.rmtree(tests_dst)
         shutil.copytree(str(tests_src), str(tests_dst))
 
-    # Create empty solution.py
-    (run_dir / "solution.py").write_text("")
+    # solution.py starts empty, or from the seed if provided.
+    (run_dir / "solution.py").write_text(seed_content if seed_content is not None else "")
 
     _git(["add", "-A"], cwd=run_dir)
-    _git(["commit", "-m", "Initial commit: task.md + tests"], cwd=run_dir)
+    commit_msg = (
+        "Initial commit: task.md + tests + seed.py"
+        if seed_content is not None
+        else "Initial commit: task.md + tests"
+    )
+    _git(["commit", "-m", commit_msg], cwd=run_dir)
 
     result = _git(["rev-parse", "HEAD"], cwd=run_dir)
     return result.stdout.strip()
@@ -122,12 +130,15 @@ def _restore_tests(run_dir: Path, task_dir: Path):
 
 # ── Prompt loading ────────────────────────────────────────────────────────────
 
-def _load_prompt() -> str:
+def _load_prompt(prompt_path: Path | None = None) -> str:
+    if prompt_path is not None:
+        return Path(prompt_path).read_text()
     return (_HERE / "prompts" / "implementer.txt").read_text()
 
 
-def _build_prompt(task_md: str, test_file: str, current_solution: str, pytest_output: str) -> str:
-    template = _load_prompt()
+def _build_prompt(task_md: str, test_file: str, current_solution: str, pytest_output: str,
+                  prompt_path: Path | None = None) -> str:
+    template = _load_prompt(prompt_path)
     return (
         template
         .replace("{task_md}", task_md)
@@ -135,6 +146,38 @@ def _build_prompt(task_md: str, test_file: str, current_solution: str, pytest_ou
         .replace("{current_solution}", current_solution)
         .replace("{pytest_output}", pytest_output)
     )
+
+
+# ── Test feedback formatting ──────────────────────────────────────────────────
+
+def _feedback_text(suite_result, mode: str) -> str:
+    """Format suite feedback for the implementer prompt.
+
+    'full'  — raw pytest stdout+stderr (legacy behavior).
+    'names' — pass/fail counts and failing test node NAMES only. No
+              assertion output, no tracebacks, no expected values: the
+              constrained-context variant restores specification
+              incompleteness by keeping the oracle's content hidden.
+    """
+    if mode == "full":
+        return suite_result.stdout + suite_result.stderr
+    parts = [
+        f"{len(suite_result.passed)} passed, {len(suite_result.failed)} failed"
+    ]
+    if suite_result.failed:
+        parts.append("Failing tests:")
+        parts.extend(f"  - {name}" for name in suite_result.failed)
+    if suite_result.errored:
+        parts.append("Errored tests:")
+        parts.extend(f"  - {name}" for name in suite_result.errored)
+    if suite_result.collection_errors:
+        parts.append(
+            "Collection errors (your file failed to import cleanly): "
+            + ", ".join(suite_result.collection_errors)
+        )
+    if suite_result.timed_out:
+        parts.append("The test suite timed out.")
+    return "\n".join(parts)
 
 
 # ── Output parsing ────────────────────────────────────────────────────────────
@@ -185,6 +228,26 @@ def main(argv=None, transport=None):
         help="Run suites without namespace isolation if unavailable "
              "(default: fail closed)",
     )
+    ap.add_argument(
+        "--seed", default=None,
+        help="Path to a seed solution.py (mini-pilot B hard-task variant). "
+             "If given, the implementer starts from this partial/buggy "
+             "solution instead of an empty file; the first iteration's "
+             "prompt shows the seed's own test-run output. Default: empty "
+             "start (unchanged legacy behavior).",
+    )
+    ap.add_argument(
+        "--prompt", default=None,
+        help="Path to an implementer prompt template (default: "
+             "factory/prompts/implementer.txt).",
+    )
+    ap.add_argument(
+        "--feedback", choices=["full", "names"], default="full",
+        help="Per-iteration test feedback shown to the model: 'full' = raw "
+             "pytest stdout/stderr (legacy); 'names' = pass/fail counts and "
+             "failing test NAMES only (constrained-context variant — no "
+             "assertion details, no expected values).",
+    )
 
     args = ap.parse_args(argv)
 
@@ -218,6 +281,16 @@ def main(argv=None, transport=None):
     task_md = task_md_path.read_text()
     test_file_src = test_file_path.read_text()
 
+    seed_content = None
+    if args.seed is not None:
+        seed_path = Path(args.seed)
+        if not seed_path.exists():
+            print(f"error: seed file not found: {seed_path}", file=sys.stderr)
+            sys.exit(2)
+        seed_content = seed_path.read_text()
+
+    prompt_path = Path(args.prompt) if args.prompt is not None else None
+
     # Create run ID
     model_short = args.model.split("/")[-1][:20]
     task_id = task_dir.name
@@ -230,13 +303,34 @@ def main(argv=None, transport=None):
 
     transcript_path = run_dir / "transcript.jsonl"
 
-    # Init git repo
-    initial_sha = _init_run_repo(run_dir, task_dir)
+    # Init git repo (seeded with seed_content if a seed was given)
+    initial_sha = _init_run_repo(run_dir, task_dir, seed_content=seed_content)
 
     meta_lines: list[dict] = []
-    current_solution = ""
-    pytest_output = "(no previous run)"
     outcome = "exhausted"
+
+    if seed_content is not None:
+        # Show the implementer the seed's OWN test-run output from iteration
+        # 1 onward, so it inherits a partial codebase with visible failures
+        # rather than a blank slate with "(no previous run)".
+        current_solution = seed_content
+        seed_result = run_suite(
+            task_dir=run_dir,
+            suite_file="tests/test_task.py",
+            timeout=args.timeout,
+            allow_unisolated=args.allow_unisolated,
+        )
+        pytest_output = _feedback_text(seed_result, args.feedback)
+        meta_lines.append({
+            "event": "seed_baseline",
+            "sha": initial_sha,
+            "returncode": seed_result.returncode,
+            "passed_count": len(seed_result.passed),
+            "failed_count": len(seed_result.failed),
+        })
+    else:
+        current_solution = ""
+        pytest_output = "(no previous run)"
 
     for iteration in range(1, args.max_iters + 1):
         iter_start = time.time()
@@ -260,6 +354,7 @@ def main(argv=None, transport=None):
             test_file=test_file_src,
             current_solution=current_solution,
             pytest_output=pytest_output,
+            prompt_path=prompt_path,
         )
 
         # Call model
@@ -348,7 +443,7 @@ def main(argv=None, transport=None):
         _git(["commit", "-m", commit_msg], cwd=run_dir)
         sha = _get_sha(run_dir)
 
-        pytest_output = suite_result.stdout + suite_result.stderr
+        pytest_output = _feedback_text(suite_result, args.feedback)
 
         iter_meta = {
             "iteration": iteration,
@@ -368,6 +463,7 @@ def main(argv=None, transport=None):
             "wall_time": round(wall_time, 2),
             "model": args.model,
             "temperature": args.temp,
+            "feedback": args.feedback,
         }
         meta_lines.append(iter_meta)
 

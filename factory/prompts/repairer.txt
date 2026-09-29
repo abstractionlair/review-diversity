@@ -1,0 +1,39 @@
+# v0 — reference-reject repair (mini-pilot A)
+
+You are repairing a Python reference implementation that fails its own test suite. The implementation was meant to satisfy the task below; it does not. Your job is to make the SMALLEST possible change that gets every test passing — this is a targeted bug fix, not a rewrite.
+
+## Task
+
+{task_md}
+
+## Test file (read-only — you MUST NOT modify it)
+
+```python
+{test_file}
+```
+
+## Current solution.py
+
+```python
+{current_solution}
+```
+
+## Latest test run output
+
+```
+{pytest_output}
+```
+
+## Instructions
+
+1. Find the specific defect(s) causing the failing tests and fix them with the smallest reasonable diff. Do not restructure, rename, or "clean up" code that isn't implicated in a failure.
+2. Return a complete, correct `solution.py` that passes all tests.
+3. Return ONLY the contents of `solution.py` — no explanation, no markdown fences, no other text.
+4. Do NOT modify the test file. Your output is solution.py only.
+5. Do NOT import the test file.
+6. Use stdlib only (no third-party packages).
+7. If a failing test appears to demand behavior that contradicts the task description above, still make it pass by editing solution.py if there is any coherent way to do so — do not add special-casing that would be visibly absurd against the task text. (If no coherent fix exists, do your best; this trajectory will be screened out downstream.)
+
+## Output format
+
+Return the raw Python source code for solution.py. Start immediately with the Python code (imports, definitions, etc.). No preamble, no explanation.

@@ -23,6 +23,10 @@ from typing import Callable
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 MAX_RETRIES = 3
 BACKOFF_BASE = 2.0  # seconds; attempt n waits BACKOFF_BASE ** n
+REQUEST_TIMEOUT = 300  # seconds; urlopen has no default timeout otherwise,
+# which turns a stalled connection into an indefinite hang instead of a
+# retry (observed empirically: reasoning-heavy models on OpenRouter can
+# occasionally stall a connection well past any sane per-call latency).
 
 
 class APIError(Exception):
@@ -53,7 +57,7 @@ def _real_transport(request_dict: dict) -> dict:
         },
         method="POST",
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -117,7 +121,11 @@ def _call(
                 with open(transcript_path, "a") as f:
                     f.write(json.dumps(record) + "\n")
             return content
-        except (urllib.error.URLError, urllib.error.HTTPError, KeyError, json.JSONDecodeError) as exc:
+        except (urllib.error.URLError, urllib.error.HTTPError, KeyError,
+                json.JSONDecodeError, TimeoutError, OSError) as exc:
+            # TimeoutError/OSError: urlopen(..., timeout=REQUEST_TIMEOUT) can
+            # raise a bare socket timeout (not wrapped in URLError) if the
+            # connection stalls mid-read rather than at connect time.
             last_exc = exc
             if attempt < MAX_RETRIES - 1:
                 wait = BACKOFF_BASE ** (attempt + 1)
