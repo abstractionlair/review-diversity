@@ -1,61 +1,57 @@
-"""Power simulation for the H3 Bayesian counting rule (post 2 of the planned
-series; draft kept in private working notes).
+"""Design simulation for the H3 (point-don't-explain) conditional Bayesian
+analysis: how precisely a corpus of N bugs pins down the prompt effect.
 
-The frequentist power sim (analysis/power_sim.py) reports 0.87 at N=50 for
-a paired t-test on the +15pp scenario. Post 2 carries that number over for
-the Bayesian counting rule too, flagged as unverified:
+Revised 2026-10-14. The earlier version (git history before this date) used
+a Normal(0, 1) prior evaluated on a grid and hand-set world spreads
+(sigma_bug 1.2, sigma_model 0.5); it reported "0.87 at N=50" for a scenario
+whose true per-cell odds ratio was about 2.46. This version:
 
-    [FLAG] the 0.87-at-N=50 figure is carried over from the verified
-    frequentist sim (analysis/power_sim.py, +15pp row); the Bayesian
-    counting-rule version has NOT been separately simulated yet.
+  * uses the standard LOGISTIC prior on delta (= uniform on sigma(delta), the
+    probability that point wins a split), which is conjugate: the posterior
+    on sigma(delta) is Beta(w+1, n-w+1) and the posterior on delta is its
+    logit, with closed-form mean psi(w+1) - psi(n-w+1) and standard deviation
+    sqrt(psi'(w+1) + psi'(n-w+1));
+  * takes the world spreads from the elicitation of 2026-10-14 ("strong
+    model 3x weak, easy bug 10x hard", representative points at +/-2 sd, so
+    sd = ln(ratio)/4): sigma_model 0.275, sigma_bug 0.576;
+  * reports posterior standard deviation and 95% interval width alongside
+    the declaration-rule powers, because the width is the design quantity
+    (it depends almost only on the number of split cells);
+  * runs TWO effect scenarios, because which one the design targets is an
+    open decision: (A) a true per-cell odds ratio of exactly 2, and (B) the
+    plan's "+15pp of marginal recall" (25% explain -> 40% point), which under
+    the world model is a per-cell odds ratio above 2.
 
-This script runs that simulation. It reuses the exact H3 generative model
-from power_sim.py (same sigma_bug, sigma_model, N_MODELS, same calibrated
-marginal recalls) so the comparison is apples to apples -- only the test
-statistic changes, from a paired t-test on per-bug contrasts to the
-counting rule the post series derives (derivation in private working notes):
+The world model (the same as analysis/power_sim.py's H3 model)
+--------------------------------------------------------------
+    catch ~ Bernoulli( sigmoid( mu[prompt] - difficulty[bug] + skill[model] ) )
+    difficulty[bug]  ~ Normal(0, sigma_bug^2)
+    skill[model]     ~ Normal(0, sigma_model^2)
+    mu[point] = mu[explain] + delta
+mu[explain] is calibrated so the marginal explain recall equals `base`.
 
-    p(delta_bar | D) ~ p(delta_bar) * sigma(delta_bar)^w * (1-sigma(delta_bar))^(n-w)
+The analysis (conditional; see docs/notes/h3-bayesian.md)
+----------------------------------------------------------
+Only cells where the two prompts disagree carry information about delta
+without a model of the baselines. With n such cells and w point-wins,
+    w ~ Binomial(n, sigma(delta)),
+and under the logistic prior the posterior is as above. The baselines are
+conditioned away, not integrated away (the 2026-10-01 check showed that a
+flat-prior marginalization neither converges nor reproduces this rule).
 
-where n is the number of (model, bug) cells that "split" (the two prompts
-disagreed) and w is how many of those splits point-only won. Prior on
-delta_bar is Normal(0, 1), the post's stated width.
-
-Declaration rule, from the post's [FLAG]-marked precommitment block
-("What I'm precommitting to"):
-
-  - "direction established": the 95% central credible interval for
-    e^delta_bar lies entirely above 1 (or entirely below).
-  - "big enough to matter": the posterior median of e^delta_bar is >= 2.
-
-The post states these as two separate bright lines, not one combined
-criterion -- it is not decided whether "the precommitted criterion" in the
-power paragraph means one, the other, or their conjunction. This script
-reports all three: power_direction (CI excludes 1 alone), power_effect
-(median >= 2 alone), and power_and (both at once -- the literal analogue
-of "reject null AND meets the minimum effect size", the reading used for
-the single headline number).
-
-Asymmetry worth knowing about: power_effect evaluated at a true odds ratio
-sitting exactly on the "big enough" line behaves nothing like a
-significance test. A CI-excludes-1 criterion has power -> 1 as N grows for
-any nonzero true effect. A fixed-threshold criterion (median >= 2)
-evaluated AT that threshold does not: as N grows the posterior
-concentrates on the true value and the median clears 2 only about half the
-time, however large the corpus. A diagnostic walkthrough (private working notes) confirms this
-(power_effect pinned near ~0.47-0.50
-from N=50 out to N=2000 when the true per-cell OR is pinned exactly at 2).
-
-Homogeneous-effect note: power_sim.py's H3 generative model already gives
-every (model, bug) cell the same log-odds difference between prompts (mu1
-- mu0; the difficulty and skill terms are additive nuisance that cancel in
-the difference). That matches the "simplest" counting rule exactly -- no
-beta_m / gamma_b heterogeneity needs to be simulated for this existence
-proof, consistent with both the frequentist sim and the post's own
-"assume an odds ratio of 2" framing for the power paragraph.
+Declaration rules reported (for continuity with the post-2 draft; still an
+open choice): "direction" = the 95% central credible interval for e^delta
+excludes 1; "effect" = posterior median e^delta >= 2; "and" = both. The
+"effect" rule sits at its own boundary in scenario A and so stays near 0.5
+however large N grows; that is a property of the rule, not a defect of the
+data.
 
 Usage: python3 analysis/bayesian_power_sim.py [--sims N] [--seed S]
-                                              [--prior-sd S]
+         [--prior logistic|normal] [--prior-sd S] [--sigma-bug X]
+         [--sigma-model Y] [--n-models K] [--base P] [--true-or R]
+         [--point-recall P]
+`--prior normal --prior-sd 1.0 --sigma-bug 1.2 --sigma-model 0.5`
+reproduces the pre-2026-10-14 scenario-B numbers.
 Writes analysis/bayesian_power_sim_results.json and prints markdown tables.
 """
 
@@ -64,142 +60,186 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.special import log_expit
+from scipy.special import digamma, log_expit, polygamma
+from scipy.stats import beta as beta_dist
 
-from power_sim import sigmoid, calibrate_mu, SIGMA_BUG, SIGMA_MODEL, N_MODELS
+from power_sim import sigmoid, calibrate_mu
 
-N_GRID = [30, 50, 80, 100]
+N_GRID = [30, 50, 80, 100, 150, 200]
 BASE_RECALL = 0.25
-POINT_RECALL = 0.40   # +15pp; odds(0.40)/odds(0.25) = (2/3)/(1/3) = 2.0 exactly
-                       # -- the post's own arithmetic for the OR-2 threshold.
-                       # NOTE: this is the *marginal-probability* odds ratio;
-                       # the per-cell log-odds effect actually simulated
-                       # (mu1 - mu0) comes out somewhat larger once the
-                       # sigma_bug/sigma_model noise convolution is accounted
-                       # for -- see the printed "true OR" column.
+POINT_RECALL = 0.40    # scenario B: +15pp of marginal recall
+TRUE_OR = 2.0          # scenario A: true per-cell odds ratio
+SIGMA_BUG = 0.576      # elicited: easy bug 10x hard, +/-2 sd -> ln(10)/4
+SIGMA_MODEL = 0.275    # elicited: strong model 3x weak, +/-2 sd -> ln(3)/4
+N_MODELS = 3
 BIG_ENOUGH_OR = 2.0
 CI_MASS = 0.95
-PRIOR_SD_DEFAULT = 1.0
-GRID = np.linspace(-9.0, 9.0, 3601)   # delta_bar evaluation grid, step 0.005
-BATCH = 500                            # sims per batch, bounds memory
+PRIOR_SD_DEFAULT = 1.0           # only for --prior normal
+GRID = np.linspace(-9.0, 9.0, 3601)   # only for --prior normal
+BATCH = 500
 
 
-def simulate_cells(n_bugs, base, point, n_sims, rng, calib_rng):
-    """Draw n_sims replicate corpora under the H3 generative model (same
-    structure as power_sim.prompt_power: one read per prompt per (model,
-    bug) cell). Returns (n, w, true_delta): split counts, point-win
-    counts, and the per-cell log-odds effect actually simulated."""
-    noise_sd = np.hypot(SIGMA_BUG, SIGMA_MODEL)
+def simulate_cells(n_bugs, n_sims, rng, calib_rng, sigma_bug, sigma_model,
+                   n_models, base, delta=None, point=None):
+    """Draw n_sims corpora. Exactly one of `delta` (true per-cell log-odds
+    effect) or `point` (target marginal point recall) must be given.
+    Returns (n, w, true_delta): split counts, point-win counts, and the
+    per-cell log-odds effect actually simulated."""
+    if (delta is None) == (point is None):
+        raise ValueError("give exactly one of delta or point")
+    noise_sd = np.hypot(sigma_bug, sigma_model)
     mu0 = calibrate_mu(base, noise_sd, calib_rng)
-    mu1 = calibrate_mu(point, noise_sd, calib_rng)
-    difficulty = rng.standard_normal((n_sims, n_bugs, 1)) * SIGMA_BUG
-    skill = rng.standard_normal((n_sims, 1, N_MODELS)) * SIGMA_MODEL
-    logit0 = mu0 - difficulty + skill
-    logit1 = mu1 - difficulty + skill
-    y0 = rng.random(logit0.shape) < sigmoid(logit0)
-    y1 = rng.random(logit1.shape) < sigmoid(logit1)
+    mu1 = mu0 + delta if delta is not None else calibrate_mu(point, noise_sd, calib_rng)
+    difficulty = rng.standard_normal((n_sims, n_bugs, 1)) * sigma_bug
+    skill = rng.standard_normal((n_sims, 1, n_models)) * sigma_model
+    y0 = rng.random((n_sims, n_bugs, n_models)) < sigmoid(mu0 - difficulty + skill)
+    y1 = rng.random((n_sims, n_bugs, n_models)) < sigmoid(mu1 - difficulty + skill)
     split = y0 != y1
     n = split.sum(axis=(1, 2))
     w = (split & y1).sum(axis=(1, 2))
-    return n, w, mu1 - mu0
+    return n, w, float(mu1 - mu0)
 
 
-def posterior_or_quantiles(n, w, prior_sd):
-    """Grid posterior for delta_bar under the counting-rule likelihood with
-    a Normal(0, prior_sd^2) prior; returns e^delta_bar at the 2.5/50/97.5
-    percentiles, batched to bound memory."""
+def posterior_logistic(n, w):
+    """Posterior of delta under the standard logistic prior (uniform on
+    sigma(delta)): logit of Beta(w+1, n-w+1). Returns lo, med, hi (95%
+    central interval and median, on the log-odds scale), mean, sd."""
+    n = np.asarray(n, dtype=float)
+    w = np.asarray(w, dtype=float)
+    a, b = w + 1.0, n - w + 1.0
+    q = (1.0 - CI_MASS) / 2.0
+    lo_p, med_p, hi_p = (beta_dist.ppf(x, a, b) for x in (q, 0.5, 1.0 - q))
+    logit = lambda p: np.log(p) - np.log1p(-p)
+    mean = digamma(a) - digamma(b)
+    sd = np.sqrt(polygamma(1, a) + polygamma(1, b))
+    return logit(lo_p), logit(med_p), logit(hi_p), mean, sd
+
+
+def posterior_normal(n, w, prior_sd):
+    """Grid posterior under a Normal(0, prior_sd^2) prior (pre-2026-10-14
+    analysis), kept for reproducibility. Same return shape as above."""
     n = np.asarray(n)
     w = np.asarray(w)
     log_prior = -0.5 * (GRID / prior_sd) ** 2
     log_sig = log_expit(GRID)
     log_1msig = log_expit(-GRID)
-
-    n_sims = len(n)
-    lo = np.empty(n_sims)
-    med = np.empty(n_sims)
-    hi = np.empty(n_sims)
-    for start in range(0, n_sims, BATCH):
-        end = min(start + BATCH, n_sims)
+    out = [np.empty(len(n)) for _ in range(5)]
+    q = (1.0 - CI_MASS) / 2.0
+    for start in range(0, len(n), BATCH):
+        end = min(start + BATCH, len(n))
         nb, wb = n[start:end], w[start:end]
-        log_lik = wb[:, None] * log_sig[None, :] + (nb - wb)[:, None] * log_1msig[None, :]
-        log_post = log_prior[None, :] + log_lik
+        log_post = (log_prior[None, :] + wb[:, None] * log_sig[None, :]
+                    + (nb - wb)[:, None] * log_1msig[None, :])
         log_post -= log_post.max(axis=1, keepdims=True)
         post = np.exp(log_post)
         post /= post.sum(axis=1, keepdims=True)
         cdf = np.cumsum(post, axis=1)
-        lo[start:end] = GRID[(cdf >= 0.025).argmax(axis=1)]
-        med[start:end] = GRID[(cdf >= 0.5).argmax(axis=1)]
-        hi[start:end] = GRID[(cdf >= 0.975).argmax(axis=1)]
-    return np.exp(lo), np.exp(med), np.exp(hi)
+        out[0][start:end] = GRID[(cdf >= q).argmax(axis=1)]
+        out[1][start:end] = GRID[(cdf >= 0.5).argmax(axis=1)]
+        out[2][start:end] = GRID[(cdf >= 1.0 - q).argmax(axis=1)]
+        mean = (post * GRID[None, :]).sum(axis=1)
+        out[3][start:end] = mean
+        out[4][start:end] = np.sqrt((post * (GRID[None, :] - mean[:, None]) ** 2).sum(axis=1))
+    return tuple(out)
 
 
-def bayesian_power(n_bugs, base, point, n_sims, rng, calib_rng, prior_sd):
-    n, w, true_delta = simulate_cells(n_bugs, base, point, n_sims, rng, calib_rng)
-    or_lo, or_med, or_hi = posterior_or_quantiles(n, w, prior_sd)
-    direction = (or_lo > 1.0) | (or_hi < 1.0)
-    big_enough = or_med >= BIG_ENOUGH_OR
-    both = direction & big_enough
+def summarize(n, w, true_delta, prior, prior_sd):
+    if prior == "logistic":
+        lo, med, hi, mean, sd = posterior_logistic(n, w)
+    else:
+        lo, med, hi, mean, sd = posterior_normal(n, w, prior_sd)
+    direction = (lo > 0.0) | (hi < 0.0)
+    big_enough = np.exp(med) >= BIG_ENOUGH_OR
     return {
         "power_direction": float(direction.mean()),
         "power_effect": float(big_enough.mean()),
-        "power_and": float(both.mean()),
-        "mean_n_split": float(n.mean()),
-        "mean_w": float(w.mean()),
-        "true_delta": float(true_delta),
+        "power_and": float((direction & big_enough).mean()),
+        "mean_n_split": float(np.mean(n)),
+        "mean_w": float(np.mean(w)),
+        "true_delta": true_delta,
         "true_or": float(np.exp(true_delta)),
+        "post_sd_median": float(np.median(sd)),
+        "post_mean_median": float(np.median(mean)),
+        "ci_width_median": float(np.median(hi - lo)),
+        "effect_in_sd_units": float(true_delta / np.median(sd)) if np.median(sd) > 0 else float("nan"),
     }
+
+
+def run_scenario(args, rng, calib_rng, **effect):
+    rows = []
+    for n_bugs in N_GRID:
+        n, w, true_delta = simulate_cells(
+            n_bugs, args.sims, rng, calib_rng, args.sigma_bug, args.sigma_model,
+            args.n_models, args.base, **effect)
+        rows.append({"n_bugs": n_bugs, **summarize(n, w, true_delta, args.prior, args.prior_sd)})
+    return rows
+
+
+def print_table(title, rows):
+    print(f"## {title}\n")
+    print("| N | split cells | posterior sd of delta | 95% width (log-odds) "
+          "| effect / sd | power_direction | power_effect (median>=2) | power_AND | true OR |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        print(f"| {r['n_bugs']} | {r['mean_n_split']:.0f} | {r['post_sd_median']:.3f} "
+              f"| {r['ci_width_median']:.2f} | {r['effect_in_sd_units']:.1f} "
+              f"| {r['power_direction']:.3f} | {r['power_effect']:.3f} "
+              f"| {r['power_and']:.3f} | {r['true_or']:.2f} |")
+    print()
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sims", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=20260610)
-    ap.add_argument("--prior-sd", type=float, default=PRIOR_SD_DEFAULT)
+    ap.add_argument("--prior", choices=["logistic", "normal"], default="logistic")
+    ap.add_argument("--prior-sd", type=float, default=PRIOR_SD_DEFAULT,
+                    help="only used with --prior normal")
+    ap.add_argument("--sigma-bug", type=float, default=SIGMA_BUG)
+    ap.add_argument("--sigma-model", type=float, default=SIGMA_MODEL)
+    ap.add_argument("--n-models", type=int, default=N_MODELS)
+    ap.add_argument("--base", type=float, default=BASE_RECALL)
+    ap.add_argument("--true-or", type=float, default=TRUE_OR)
+    ap.add_argument("--point-recall", type=float, default=POINT_RECALL)
     args = ap.parse_args()
 
     rng = np.random.default_rng(args.seed)
     calib_rng = np.random.default_rng(args.seed + 1)
 
-    print(f"# Bayesian counting-rule power simulation "
-          f"({args.sims} sims/cell, prior sd={args.prior_sd})\n")
+    prior_desc = ("standard logistic (uniform on sigma(delta))" if args.prior == "logistic"
+                  else f"Normal(0, {args.prior_sd}^2) on delta")
+    print(f"# H3 conditional Bayesian design simulation\n")
+    print(f"{args.sims} sims/cell, seed {args.seed}; prior {prior_desc}; world: "
+          f"sigma_bug {args.sigma_bug}, sigma_model {args.sigma_model}, "
+          f"{args.n_models} models, explain recall {args.base}\n")
 
-    # Type-I sanity check: null effect should send power_direction to ~alpha
-    # analogue (~0.05), mirroring the exercise-1 check in
-    # the frequentist sim's walkthrough (private working notes).
-    null = bayesian_power(50, BASE_RECALL, BASE_RECALL, args.sims, rng,
-                           calib_rng, args.prior_sd)
-    print(f"Null check (delta=0, N=50): power_direction="
-          f"{null['power_direction']:.3f} (expect ~0.025-0.05 for a "
-          f"symmetric 95% CI criterion under the null)\n")
+    n, w, td = simulate_cells(50, args.sims, rng, calib_rng, args.sigma_bug,
+                              args.sigma_model, args.n_models, args.base, delta=0.0)
+    null = summarize(n, w, td, args.prior, args.prior_sd)
+    print(f"Null check (delta=0, N=50): power_direction={null['power_direction']:.3f} "
+          f"(expect ~0.05 for a symmetric 95% interval)\n")
+
+    scen_a = run_scenario(args, rng, calib_rng, delta=float(np.log(args.true_or)))
+    print_table(f"Scenario A: true per-cell odds ratio {args.true_or}", scen_a)
+    scen_b = run_scenario(args, rng, calib_rng, point=args.point_recall)
+    print_table(f"Scenario B: marginal recall {args.base:.0%} -> {args.point_recall:.0%}", scen_b)
 
     results = {
         "params": {
-            "sims": args.sims, "seed": args.seed, "prior_sd": args.prior_sd,
-            "base_recall": BASE_RECALL, "point_recall": POINT_RECALL,
+            "sims": args.sims, "seed": args.seed, "prior": args.prior,
+            "prior_sd": args.prior_sd if args.prior == "normal" else None,
+            "sigma_bug": args.sigma_bug, "sigma_model": args.sigma_model,
+            "n_models": args.n_models, "base_recall": args.base,
+            "true_or_scenario_a": args.true_or, "point_recall_scenario_b": args.point_recall,
             "big_enough_or": BIG_ENOUGH_OR, "ci_mass": CI_MASS,
-            "sigma_bug": SIGMA_BUG, "sigma_model": SIGMA_MODEL,
-            "n_models": N_MODELS,
         },
         "null_check": null,
-        "h3_bayesian": [],
+        "scenario_a_per_cell_or": scen_a,
+        "scenario_b_marginal_recall": scen_b,
     }
-
-    print("## H3 -- Bayesian counting rule (point-only vs. explain, "
-          "+15pp / OR=2 scenario)\n")
-    print("| N | power_direction (CI excl. 1) | power_effect (median>=2) "
-          "| power_AND (declare success) | mean split cells | mean true OR |")
-    print("|---|---|---|---|---|---|")
-    for n_bugs in N_GRID:
-        r = bayesian_power(n_bugs, BASE_RECALL, POINT_RECALL, args.sims,
-                            rng, calib_rng, args.prior_sd)
-        results["h3_bayesian"].append({"n_bugs": n_bugs, **r})
-        print(f"| {n_bugs} | {r['power_direction']:.3f} | "
-              f"{r['power_effect']:.3f} | {r['power_and']:.3f} | "
-              f"{r['mean_n_split']:.1f} | {r['true_or']:.3f} |")
-
     out = Path(__file__).parent / "bayesian_power_sim_results.json"
     out.write_text(json.dumps(results, indent=2) + "\n")
-    print(f"\nResults written to {out}")
+    print(f"Results written to {out}")
 
 
 if __name__ == "__main__":
