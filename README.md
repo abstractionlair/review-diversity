@@ -128,9 +128,10 @@ and data committed. What exists so far:
   ≤$1 bar, with an oracle-coherence blocker still open); the harder-tasks
   and algorithmic-depth predictions were both falsified (71/72 and 18/18
   one-shot).
-- Blog-post drafts (kept out of the public repo for now), restructured into a
-  planned three-post series with the design post first. None published yet;
-  publication of the design post is what stamps the pre-registration.
+- The design post was published on 2026-06-16
+  ([Are two models better than one for reviews?](https://writingcommitmentdevice.substack.com/p/are-two-models-better-than-one-for)).
+  It defers the power analysis to a follow-up post, which is not yet
+  published. Drafts are kept out of the public repo.
 
 ## Relationship to model-collaboration-study
 
