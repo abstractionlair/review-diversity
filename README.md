@@ -43,8 +43,8 @@ reviewer is worth something — made precise enough to test:
 ## Design commitments
 
 The experiment's credibility rests on a few disciplines, to be locked by
-publication of the design post, which will pin the registered repo commit,
-before main-experiment collection — pilots
+publication of the pre-registration post, which will pin the registered repo
+commit, before main-experiment collection — pilots
 have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.md)):
 
 - **Standalone and public.** No dependency on private infrastructure: a
@@ -60,8 +60,9 @@ have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.m
   which uses agentic harness sessions; the writeup says so.)
 - **Within-subject everywhere.** One bug corpus; every condition runs
   against every bug; all comparisons are paired per bug.
-- **Pre-registered claim structure.** The design post is written before
-  collection and doubles as the timestamped pre-registration. Reviewer
+- **Pre-registered claim structure.** The pre-registration is a blog post
+  published before collection: the follow-up to the June design post, which
+  deferred the worked-out pre-registration to it. Reviewer
   panels are composed after the fact from independent per-model reviews,
   which creates a combinatorial fishing surface; the pre-registered
   estimands are therefore averages over panel compositions, never maxima,
@@ -102,8 +103,7 @@ have already run and revised the plan (full detail in [docs/PLAN.md](docs/PLAN.m
 ## Status as of 2026-07
 
 The main experiment has not yet run; there are no main-experiment results
-in this repository. The factory pilots below have run, with their results
-and data committed. What exists so far:
+in this repository. What exists so far:
 
 - The full design ([docs/PLAN.md](docs/PLAN.md), v1.3) and a pre-collection
   power simulation ([analysis/power_sim.py](analysis/power_sim.py)). The
@@ -115,19 +115,6 @@ and data committed. What exists so far:
   outlook; H1 is estimation-framed pending a factory arm.
 - Corpus mining has produced roughly 330 candidate bugs; the manual
   curation pass — deliberately the long pole — is next.
-- The first factory micro-pilot was a NO-GO for its exact recipe: 23 of 24
-  implementer trajectories went one-shot to green, yielding one harvestable
-  bug ([factory/pilot/SUMMARY.md](factory/pilot/SUMMARY.md)). The arm has
-  pivoted to a reference-reject recipe — harvesting generator reference
-  solutions that fail their own test suites. However the design space is
-  large and I think I am more at risk of not knowing when to give up on the factory
-  than of running out of new implementations to try. The three July
-  follow-ups have since run (reports and data under `factory/pilot_*`):
-  reference-reject proved conditionally viable — five usable bugs — but I
-  declined the scale-up on cost (~$2.37/bug fully loaded against an informal
-  ≤$1 bar, with an oracle-coherence blocker still open); the harder-tasks
-  and algorithmic-depth predictions were both falsified (71/72 and 18/18
-  one-shot).
 - The design post was published on 2026-06-16
   ([Are two models better than one for reviews?](https://writingcommitmentdevice.substack.com/p/are-two-models-better-than-one-for)).
   It defers the power analysis to a follow-up post, which is not yet

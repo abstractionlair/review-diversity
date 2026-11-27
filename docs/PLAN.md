@@ -111,19 +111,10 @@ ones. Population caveat (bugs models make on synthetic tasks, reviewed with
 the task statement available) is disclosed and checked via cross-arm
 agreement.
 
-*Status (2026-06-15):* the first pilot is a NO-GO for its exact recipe,
-not for the factory arm generally. It tested short generated tasks plus a
-from-scratch implementer loop, and 23 of 24 trajectories one-shot to green
-(even the weak tier), yielding 1 trajectory bug. See
-`factory/pilot/SUMMARY.md`. The live question is whether a revised factory
-can produce model-authored, reviewable bugs: likely next mini-pilots are
-**reference-reject harvesting** (repair generator references that fail their
-own suites, with task/test consistency and blinded detectability screening)
-and/or a harder-task trajectory recipe. With H1 (author-reviewer
-independence) now the lead hypothesis, this is no longer optional: the
-factory is the *sole* current data path for H1, so a viable factory variant
-— or some other source of model-authored bugs — is required, not merely nice
-to have.
+*Status:* with H1 (author-reviewer independence) now the lead hypothesis,
+the factory is the *sole* current data path for H1, so a viable factory — or
+some other source of model-authored bugs — is required, not merely nice to
+have.
 
 Two corpus risks to manage explicitly:
 
